@@ -1695,7 +1695,7 @@ def type_writer(text: str, prefix: str = "", delay: float | None = None) -> None
         if animation_active:
             # Chaque unité contient un mot et les espaces qui le suivent.
             # La ponctuation reste donc affichée avec le mot correspondant.
-            mots = re.findall(r"\\s*\\S+", line)
+            mots = re.findall(r"\s*\S+", line)
             reste = "".join(mots)
             if reste != line:
                 mots.append(line[len(reste):])

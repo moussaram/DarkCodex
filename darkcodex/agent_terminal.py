@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from . import agent_fichiers
+from . import agent_fichiers, agent_hooks
 
 TIMEOUT_SECONDS = 60
 MAX_CORRECTIONS = 3
@@ -227,13 +227,25 @@ def executer(commande: str, ctx: Any, corriger: bool = True) -> int:
         ctx.note("Commande annulée.")
         return 1
 
+    if not agent_hooks.executer("before_command", ctx, {"DARKCODEX_COMMAND": commande}):
+        ctx.note("Commande non lancée : un hook préalable a échoué ou a été annulé.")
+        return 1
+
     ctx.note(f"\n\033[1m\033[93m[SYSTEM EXECUTION]\033[0m {commande}")
     # La sortie est déjà affichée ligne par ligne par executer_brut.
     code, sortie = executer_brut(commande, ctx.cwd, sur_ligne=ctx.note)
     ctx.note(f"exit code: {code}")
     _journalise(ctx, commande, code, sortie)
+    hooks_ok = agent_hooks.executer(
+        "after_command", ctx,
+        {"DARKCODEX_COMMAND": commande, "DARKCODEX_EXIT_CODE": str(code)},
+    )
 
     if code == 0 or not corriger:
+        return code if hooks_ok else 1
+    if not hooks_ok:
+        ctx.note("Correction automatique suspendue : un hook après commande a échoué.")
+        return code
         return code
     return corriger_et_relancer(commande, sortie, code, ctx)
 

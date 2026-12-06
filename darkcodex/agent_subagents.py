@@ -1,0 +1,121 @@
+"""Sous-agents spécialisés DarkCodex.
+
+Les rôles sont des contextes spécialisés exécutés via le fournisseur IA configuré.
+Ils partagent le même projet mais gardent des objectifs et sorties distincts.
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROLES = {
+    "architect": {
+        "label": "Architecte logiciel",
+        "goal": "Étudier l'architecture, les dépendances, les frontières de modules et proposer une conception cohérente.",
+        "format": "Architecture actuelle, risques, proposition d'architecture, étapes de migration.",
+    },
+    "developer": {
+        "label": "Développeur",
+        "goal": "Proposer une implémentation concrète, maintenable et compatible avec les conventions du dépôt.",
+        "format": "Fichiers concernés, changements proposés, extraits de code si utiles, points de vigilance.",
+    },
+    "tester": {
+        "label": "Ingénieur QA",
+        "goal": "Identifier les scénarios nominaux, limites, régressions et tests automatisés à ajouter.",
+        "format": "Cas de test, résultats attendus, commandes de test, risques de régression.",
+    },
+    "debugger": {
+        "label": "Débogueur",
+        "goal": "Rechercher les causes racines probables et proposer un diagnostic reproductible.",
+        "format": "Symptômes, hypothèses classées, vérifications, correctif recommandé.",
+    },
+    "reviewer": {
+        "label": "Auditeur de code",
+        "goal": "Examiner la qualité, la sécurité, les performances et la maintenabilité sans inventer de résultats d'exécution.",
+        "format": "Constats classés par gravité, preuves dans le contexte, recommandations.",
+    },
+    "documenter": {
+        "label": "Documentaliste technique",
+        "goal": "Rédiger une documentation claire pour les développeurs et utilisateurs du projet.",
+        "format": "Résumé, prérequis, procédure, exemples, dépannage.",
+    },
+}
+
+def _save_report(cwd: Path, role: str, mission: str, output: str) -> Path:
+    folder = cwd / ".darkcodex" / "agents"
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    path = folder / f"{stamp}-{role}.md"
+    path.write_text(
+        f"# {ROLES[role]['label']}\n\n"
+        f"Mission : {mission}\n\n"
+        f"Date UTC : {stamp}\n\n{output.rstrip()}\n",
+        encoding="utf-8",
+    )
+    return path
+
+def lister() -> list[tuple[str, str]]:
+    return [(key, value["label"]) for key, value in ROLES.items()]
+
+def executer(role: str, mission: str, ctx: Any, contexte_precedent: str = "") -> tuple[int, str]:
+    key = (role or "").strip().lower()
+    if key not in ROLES:
+        return 2, "Rôle inconnu. Rôles disponibles : " + ", ".join(ROLES)
+    mission = (mission or "").strip()
+    if not mission:
+        return 2, "Une mission est nécessaire."
+    profile = ROLES[key]
+    prompt = (
+        f"Tu es le sous-agent DarkCodex : {profile['label']}.\n"
+        f"Ta spécialité : {profile['goal']}\n"
+        "Travaille uniquement à partir des éléments fournis. Distingue les faits, "
+        "hypothèses et recommandations. Ne prétends jamais avoir exécuté des tests "
+        "ou modifié des fichiers si ce n'est pas le cas.\n"
+        f"Format attendu : {profile['format']}\n\n"
+        f"Projet : {ctx.cwd}\n"
+        f"Mission : {mission}\n"
+        f"Conclusions des autres agents :\n{contexte_precedent[-10000:] or '(aucune)'}"
+    )
+    code, output = ctx.ask(prompt)
+    if code != 0:
+        return code, output
+    path = _save_report(ctx.cwd, key, mission, output)
+    return 0, f"{output}\n\nRapport enregistré : {path.relative_to(ctx.cwd)}"
+
+def equipe(mission: str, ctx: Any) -> int:
+    """Fait collaborer les rôles en chaîne, en transmettant les conclusions."""
+    mission = (mission or "").strip()
+    if not mission:
+        ctx.note("Usage : /agents team [mission]")
+        return 2
+    ordre = ("architect", "developer", "tester", "reviewer", "documenter")
+    rapports: list[str] = []
+    for index, role in enumerate(ordre, 1):
+        ctx.note(f"\n[{index}/{len(ordre)}] Sous-agent : {ROLES[role]['label']}")
+        code, output = executer(role, mission, ctx, "\n\n".join(rapports))
+        if code != 0:
+            ctx.note(output)
+            ctx.note(f"Équipe interrompue au rôle {role}.")
+            return code
+        rapports.append(f"## {ROLES[role]['label']}\n{output}")
+        ctx.note(output)
+    folder = ctx.cwd / ".darkcodex" / "agents"
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    synthese = folder / f"{stamp}-team.md"
+    synthese.write_text(
+        f"# Rapport de l'équipe DarkCodex\n\nMission : {mission}\n\n"
+        + "\n\n".join(rapports),
+        encoding="utf-8",
+    )
+    ctx.note(f"\nÉquipe terminée. Synthèse : {synthese.relative_to(ctx.cwd)}")
+    return 0
+
+def rapports_recents(cwd: Path, limit: int = 20) -> list[Path]:
+    folder = cwd / ".darkcodex" / "agents"
+    if not folder.is_dir():
+        return []
+    return sorted(folder.glob("*.md"), key=lambda path: path.stat().st_mtime, reverse=True)[:limit]

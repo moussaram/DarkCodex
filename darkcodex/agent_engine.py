@@ -1,0 +1,266 @@
+"""Moteur de tâches agentiques DarkCodex.
+
+Planifie une mission en étapes structurées, exécute chaque étape avec les
+agents existants et conserve un journal reprenable dans .darkcodex/tasks/.
+"""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from . import agent_fichiers, agent_terminal
+
+MAX_STEPS = 8
+MAX_PLAN_CHARS = 24000
+KINDS = {"analysis", "command", "edit", "create"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _safe_target(root: Path, value: str) -> Path:
+    base = root.resolve()
+    lexical = base / value
+    try:
+        relative = lexical.relative_to(base)
+    except ValueError as exc:
+        raise ValueError("Le chemin demandé sort du dossier du projet.") from exc
+    current = base
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Les liens symboliques ne sont pas modifiés par le moteur de tâches.")
+    candidate = lexical.resolve()
+    try:
+        candidate.relative_to(base)
+    except ValueError as exc:
+        raise ValueError("Le chemin demandé sort du dossier du projet.") from exc
+    return candidate
+
+
+def extract_plan(text: str) -> dict[str, Any]:
+    """Extrait et valide un plan JSON renvoyé par le modèle."""
+    raw = (text or "").strip()
+    match = re.search(r"```(?:json)?\s*(.*?)\s*```", raw, re.I | re.S)
+    if match:
+        raw = match.group(1)
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("Le modèle n'a pas renvoyé de plan JSON valide.")
+    try:
+        data = json.loads(raw[start:end + 1])
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Plan JSON illisible : {exc}") from exc
+    steps = data.get("steps") if isinstance(data, dict) else None
+    if not isinstance(steps, list) or not steps:
+        raise ValueError("Le plan doit contenir une liste non vide 'steps'.")
+    if len(steps) > MAX_STEPS:
+        raise ValueError(f"Le plan dépasse la limite de {MAX_STEPS} étapes.")
+    clean = []
+    for index, item in enumerate(steps, 1):
+        if not isinstance(item, dict):
+            raise ValueError(f"Étape {index} invalide.")
+        kind = str(item.get("kind") or "analysis").lower().strip()
+        title = str(item.get("title") or f"Étape {index}").strip()[:160]
+        instruction = str(item.get("instruction") or "").strip()
+        target = str(item.get("target") or "").strip()
+        if kind not in KINDS:
+            raise ValueError(f"Type d'étape non pris en charge : {kind}.")
+        if not instruction:
+            raise ValueError(f"L'étape {index} ne contient aucune instruction.")
+        if kind in {"edit", "create"} and not target:
+            raise ValueError(f"L'étape {index} doit préciser un fichier cible.")
+        if kind == "command" and not target:
+            raise ValueError(f"L'étape {index} doit préciser une commande.")
+        clean.append({
+            "title": title,
+            "kind": kind,
+            "target": target[:500],
+            "instruction": instruction[:5000],
+            "status": "pending",
+            "result": "",
+        })
+    return {"summary": str(data.get("summary") or "Mission DarkCodex").strip()[:500], "steps": clean}
+
+
+def _save(root: Path, task: dict[str, Any]) -> Path:
+    folder = root / ".darkcodex" / "tasks"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{task['id']}.json"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(task, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temp.replace(path)
+    return path
+
+
+def planifier(demande: str, ctx: Any) -> dict[str, Any] | None:
+    """Demande au modèle un plan borné et validé avant toute action."""
+    try:
+        from . import agent_fichiers
+        info = agent_fichiers.scan_project(ctx.cwd, limit=100)
+        contexte = agent_fichiers.resume_projet(info)
+    except Exception:
+        contexte = f"Projet : {ctx.cwd}"
+    prompt = (
+        "Tu es l'orchestrateur de DarkCodex. Décompose la demande en étapes concrètes, "
+        "ordonnées et vérifiables. Ne prétends pas avoir exécuté une action.\n"
+        "Réponds UNIQUEMENT en JSON selon ce schéma : "
+        '{"summary":"...","steps":[{"title":"...","kind":"analysis|command|edit|create",'
+        '"target":"commande shell ou chemin relatif","instruction":"objectif précis"}]}. '
+        f"Maximum {MAX_STEPS} étapes. Utilise analysis pour lire/raisonner, command pour "
+        "une commande nécessaire, edit pour modifier un fichier existant et create pour "
+        "créer un fichier. Préfère les commandes de test et de lint disponibles. "
+        "N'inclus pas de commandes destructrices. Les chemins doivent être relatifs au projet.\n\n"
+        f"Demande utilisateur :\n{demande}\n\nContexte projet :\n{contexte}"
+    )
+    code, output = ctx.ask(prompt)
+    if code != 0:
+        ctx.note(output)
+        return None
+    try:
+        return extract_plan(output)
+    except ValueError as exc:
+        ctx.note(f"Planification impossible : {exc}\nRéponse reçue : {output[:1200]}")
+        return None
+
+
+def _run_step(step: dict[str, Any], ctx: Any) -> tuple[bool, str]:
+    kind = step["kind"]
+    instruction = step["instruction"]
+    if kind == "analysis":
+        code, output = ctx.ask(
+            f"Réalise cette étape d'analyse sur le projet {ctx.cwd}. "
+            "N'affirme pas avoir modifié de fichier ou exécuté une commande.\n\n"
+            f"Étape : {step['title']}\nObjectif : {instruction}"
+        )
+        return code == 0, output
+    if kind == "command":
+        code = agent_terminal.executer(step["target"], ctx)
+        return code == 0, f"Commande terminée avec le code {code} : {step['target']}"
+    try:
+        target = _safe_target(ctx.cwd, step["target"])
+    except ValueError as exc:
+        return False, str(exc)
+    if kind == "edit":
+        ok, current = agent_fichiers.read_text_file(target)
+        if not ok:
+            return False, current
+        prompt = agent_fichiers.modify_prompt(target, current, instruction)
+    else:
+        prompt = agent_fichiers.generate_prompt(target, instruction)
+    code, generated = ctx.ask(prompt)
+    if code != 0:
+        return False, generated
+    applied = agent_fichiers.appliquer_fichier(
+        target, generated, ctx, action="modification" if kind == "edit" else "creation"
+    )
+    return applied, f"{'Fichier traité' if applied else 'Aucun changement appliqué'} : {target}"
+
+
+def executer(demande: str, ctx: Any) -> int:
+    """Planifie puis exécute une mission et persiste son avancement."""
+    demande = (demande or "").strip()
+    if not demande:
+        ctx.note("Usage : /task [décris la mission à réaliser]")
+        return 2
+    plan = planifier(demande, ctx)
+    if not plan:
+        return 1
+    task = {
+        "id": uuid.uuid4().hex[:12],
+        "created_at": _now(),
+        "updated_at": _now(),
+        "project": str(ctx.cwd),
+        "request": demande[:5000],
+        "summary": plan["summary"],
+        "status": "running",
+        "steps": plan["steps"],
+    }
+    path = _save(ctx.cwd, task)
+    ctx.note(f"\n🧭 Mission : {task['summary']}")
+    ctx.note(f"📋 Plan enregistré : {path.relative_to(ctx.cwd)}")
+    ctx.note(f"Étapes prévues : {len(task['steps'])}")
+    for index, step in enumerate(task["steps"], 1):
+        ctx.note(f"\n[{index}/{len(task['steps'])}] {step['title']} ({step['kind']})")
+        step["status"] = "running"
+        task["updated_at"] = _now()
+        _save(ctx.cwd, task)
+        success, result = _run_step(step, ctx)
+        step["status"] = "completed" if success else "failed"
+        step["result"] = result[-MAX_PLAN_CHARS:]
+        task["updated_at"] = _now()
+        _save(ctx.cwd, task)
+        ctx.note(result)
+        if not success:
+            task["status"] = "paused"
+            _save(ctx.cwd, task)
+            ctx.note(f"⏸️ Mission mise en pause. Identifiant : {task['id']}")
+            ctx.note("Corrige le problème puis relance la mission avec /task resume " + task["id"])
+            return 1
+    task["status"] = "completed"
+    _save(ctx.cwd, task)
+    ctx.note(f"\n✅ Mission terminée. Identifiant : {task['id']}")
+    return 0
+
+
+
+def reprendre(task_id: str, ctx: Any) -> int:
+    """Reprend les étapes en attente d'une mission interrompue."""
+    identifiant = (task_id or "").strip()
+    if not re.fullmatch(r"[a-f0-9]{12}", identifiant):
+        ctx.note("Usage : /task resume [identifiant de 12 caractères]")
+        return 2
+    path = ctx.cwd / ".darkcodex" / "tasks" / f"{identifiant}.json"
+    try:
+        task = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        ctx.note(f"Mission introuvable ou illisible : {identifiant}")
+        return 1
+    if task.get("status") == "completed":
+        ctx.note("Cette mission est déjà terminée.")
+        return 0
+    task["status"] = "running"
+    for index, step in enumerate(task.get("steps", []), 1):
+        if step.get("status") in {"completed", "skipped"}:
+            continue
+        ctx.note(f"\n[Reprise {index}/{len(task['steps'])}] {step.get('title', 'Étape')}")
+        step["status"] = "running"
+        task["updated_at"] = _now()
+        _save(ctx.cwd, task)
+        success, result = _run_step(step, ctx)
+        step["status"] = "completed" if success else "failed"
+        step["result"] = result[-MAX_PLAN_CHARS:]
+        task["updated_at"] = _now()
+        _save(ctx.cwd, task)
+        ctx.note(result)
+        if not success:
+            task["status"] = "paused"
+            _save(ctx.cwd, task)
+            ctx.note(f"Mission toujours en pause : {identifiant}")
+            return 1
+    task["status"] = "completed"
+    task["updated_at"] = _now()
+    _save(ctx.cwd, task)
+    ctx.note(f"\n✅ Mission reprise et terminée : {identifiant}")
+    return 0
+
+
+def lister(cwd: Path) -> list[dict[str, Any]]:
+    folder = cwd / ".darkcodex" / "tasks"
+    if not folder.is_dir():
+        return []
+    results = []
+    for path in sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            item = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(item, dict):
+                results.append(item)
+        except (OSError, json.JSONDecodeError):
+            continue
+    return results

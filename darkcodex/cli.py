@@ -20,6 +20,12 @@ from pathlib import Path
 from . import (
     __version__,
     agent_debug,
+    agent_engine,
+    agent_subagents,
+    agent_skills,
+    agent_processes,
+    agent_hooks,
+    agent_mcp,
     agent_fichiers,
     agent_git,
     agent_session,
@@ -88,6 +94,7 @@ DEFAULT_CONFIG = {
     "api_timeout_seconds": 1200,
     "editor": os.environ.get("EDITOR", "nano"),
     "max_context_files": 12,
+    "max_context_chars": 40000,
     "app_id": "dc-cli",
     "confirm_always": False,
     "chat_include_files": True,
@@ -441,7 +448,25 @@ def build_context(cwd: Path, store: Store, config: dict, include_files: bool = T
             except OSError:
                 continue
             parts.append(f"\n--- {rel} ---\n{_redact(content, in_file=True)}")
-    return "\n".join(parts)
+    return compact_context(
+        "\\n".join(parts),
+        int(config.get("max_context_chars", DEFAULT_CONFIG["max_context_chars"])),
+    )
+
+
+def compact_context(context: str, max_chars: int = 40000) -> str:
+    """Borne le contexte transmis au modèle sans supprimer ses repères de début/fin."""
+    try:
+        limit = max(4000, min(200000, int(max_chars)))
+    except (TypeError, ValueError):
+        limit = 40000
+    if len(context) <= limit:
+        return context
+    marker = "\\n\\n[Contexte compacté par DarkCodex : contenu intermédiaire omis pour respecter le budget.]\\n\\n"
+    available = max(0, limit - len(marker))
+    debut = int(available * 0.72)
+    fin = available - debut
+    return context[:debut] + marker + (context[-fin:] if fin else "")
 
 
 def config_timeout(config: dict, default: int = 1200) -> int:
@@ -1663,6 +1688,33 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if handle_agent_command(line, ctx):
             continue
         if line == "/help":
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ MCP ━━━━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/mcp list{C_END}                 → afficher les serveurs MCP")
+            print(f"  {C_CYAN}/mcp add [nom] [cmd] [args]{C_END} → enregistrer un serveur stdio")
+            print(f"  {C_CYAN}/mcp tools [serveur]{C_END}     → découvrir ses outils")
+            print(f"  {C_CYAN}/mcp call [srv] [outil] [JSON]{C_END} → appeler un outil (confirmation requise)")
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ HOOKS ━━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/hooks list{C_END}               → afficher les hooks configurés")
+            print(f"  {C_CYAN}/hooks add [event] [cmd]{C_END} → ajouter un hook de projet")
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ PROCESSUS ━━━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/process start [commande]{C_END} → lancer en arrière-plan")
+            print(f"  {C_CYAN}/process list{C_END}            → afficher les processus")
+            print(f"  {C_CYAN}/process stop [id]{C_END}      → arrêter un processus")
+            print(f"  {C_CYAN}/process logs [id]{C_END}      → lire son journal")
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ SKILLS ━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/skills list{C_END}              → afficher les compétences")
+            print(f"  {C_CYAN}/skills create [nom]{C_END}     → créer une compétence personnalisée")
+            print(f"  {C_CYAN}/skills show [nom]{C_END}       → lire une compétence")
+            print(f"  {C_CYAN}/skills use [nom] [mission]{C_END} → appliquer une compétence")
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ SOUS-AGENTS ━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/agents list{C_END}              → afficher les spécialistes")
+            print(f"  {C_CYAN}/agents run [role] [mission]{C_END} → consulter un spécialiste")
+            print(f"  {C_CYAN}/agents team [mission]{C_END}   → faire collaborer l’équipe")
+            print(f"  {C_CYAN}/agents reports{C_END}          → consulter les rapports récents")
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ ORCHESTRATEUR ━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/task [mission]{C_END}           → planifier et exécuter une mission multi-étapes")
+            print(f"  {C_CYAN}/task list{C_END}                → afficher les missions sauvegardées")
+            print(f"  {C_CYAN}/task resume [id]{C_END}        → reprendre une mission interrompue")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ AGENT DE FICHIERS ━━━━━━━━━━━━━━{C_END}")
             print(f"  {C_CYAN}/projet [chemin]{C_END}          → analyser un projet")
             print(f"  {C_CYAN}/lire [fichier]{C_END}           → lire et analyser un fichier")
@@ -1689,6 +1741,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
             print(f"  {C_CYAN}/git commit [message]{C_END}     → commiter les changements")
             print(f"  {C_CYAN}/git push{C_END}                  → pousser vers GitHub")
             print(f"  {C_CYAN}/git pull | /git branch [nom]{C_END}")
+            print(f"  {C_CYAN}/git worktree list|add|remove{C_END} → gérer les worktrees isolés")
             print(f"  {C_CYAN}/git explain [hash]{C_END}       → expliquer un commit")
             print(f"  {C_CYAN}/git resume{C_END}                → résumer les changements")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ TESTS ━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")
@@ -2116,8 +2169,154 @@ def generer_agents_md(ctx: Ctx) -> int:
 
 
 def handle_agent_command(line: str, ctx: Ctx) -> bool:
-    """Partie 9 : route les commandes vers le bon agent. True si traité."""
+    """Route les commandes vers le bon agent. True si traité."""
     commande, reste = decouper(line)
+
+    # ── Serveurs et outils MCP ──
+    if commande == "/mcp":
+        sous, arg = decouper(reste)
+        if sous in {"", "list"}:
+            servers = agent_mcp.lister(ctx.cwd)
+            ctx.note("\\n".join(f"{name} → {command}" for name, command in servers) or "Aucun serveur MCP configuré.")
+        elif sous == "add":
+            try:
+                parts = shlex.split(arg)
+                if len(parts) < 2:
+                    raise ValueError("Usage : /mcp add [nom] [commande] [arguments...]")
+                path = agent_mcp.ajouter(parts[0], parts[1], parts[2:], ctx.cwd)
+                ctx.note(f"Serveur MCP enregistré : {path}")
+            except (ValueError, json.JSONDecodeError) as exc:
+                ctx.note(str(exc))
+        elif sous == "tools":
+            try:
+                for tool in agent_mcp.outils(arg, ctx.cwd):
+                    ctx.note(f"{tool.get('name', '?')} — {tool.get('description', '')}")
+            except (ValueError, RuntimeError, OSError, TimeoutError) as exc:
+                ctx.note(f"Erreur MCP : {exc}")
+        elif sous == "call":
+            server, _, reste_appel = arg.partition(" ")
+            tool, _, raw_args = reste_appel.partition(" ")
+            try:
+                arguments = json.loads(raw_args) if raw_args.strip() else {}
+                if not isinstance(arguments, dict):
+                    raise ValueError("Les arguments MCP doivent être un objet JSON.")
+                if not ctx.confirm_always(f"Appeler l'outil MCP {server}/{tool} ?"):
+                    ctx.note("Appel MCP annulé.")
+                else:
+                    ctx.note(agent_mcp.appeler(server, tool, arguments, ctx.cwd))
+            except (ValueError, RuntimeError, OSError, TimeoutError) as exc:
+                ctx.note(f"Erreur MCP : {exc}")
+        else:
+            ctx.note("Usage : /mcp list | add [nom] [commande] [args] | tools [serveur] | call [serveur] [outil] [JSON]")
+        return True
+
+    # ── Hooks de projet ──
+    if commande == "/hooks":
+        sous, arg = decouper(reste)
+        if sous in {"", "list"}:
+            hooks = agent_hooks.afficher(ctx.cwd)
+            ctx.note("\\n".join(f"{event}: {command}" for event, command in hooks) or "Aucun hook configuré.")
+        elif sous == "add":
+            event, _, command = arg.partition(" ")
+            try:
+                path = agent_hooks.ajouter(event, command, ctx.cwd)
+                ctx.note(f"Hook ajouté dans {path.relative_to(ctx.cwd)}")
+            except ValueError as exc:
+                ctx.note(str(exc))
+        else:
+            ctx.note("Usage : /hooks list | /hooks add [before_command|after_command|before_task|after_task] [commande]")
+        return True
+
+    # ── Processus en arrière-plan ──
+    if commande == "/process":
+        sous, arg = decouper(reste)
+        if sous == "start":
+            agent_processes.demarrer(arg, ctx)
+        elif sous == "list" or not sous:
+            processus = agent_processes.lister(ctx.cwd)
+            if not processus:
+                ctx.note("Aucun processus enregistré.")
+            else:
+                for item in processus:
+                    etat = "ACTIF" if item.get("running") else "arrêté"
+                    ctx.note(f"{item.get('id')} | PID {item.get('pid')} | {etat} | {item.get('command')}")
+        elif sous == "stop":
+            agent_processes.arreter(arg, ctx)
+        elif sous == "logs":
+            agent_processes.afficher_logs(arg, ctx)
+        else:
+            ctx.note("Usage : /process start [commande] | list | stop [id] | logs [id]")
+        return True
+
+    # ── Compétences réutilisables ──
+    if commande == "/skills":
+        sous, arg = decouper(reste)
+        if sous in {"", "list"}:
+            skills = agent_skills.lister(ctx.cwd)
+            if not skills:
+                ctx.note("Aucune compétence. Crée-en une avec /skills create [nom].")
+            else:
+                for skill in skills:
+                    ctx.note(f"{skill['name']:<24} {skill['description']}")
+        elif sous == "create":
+            nom, _, description = arg.partition(" ")
+            if not nom:
+                ctx.note("Usage : /skills create [nom] [description]")
+            else:
+                try:
+                    path = agent_skills.creer(nom, ctx.cwd, description)
+                    ctx.note(f"Compétence créée : {path.relative_to(ctx.cwd)}")
+                except (ValueError, FileExistsError) as exc:
+                    ctx.note(str(exc))
+        elif sous == "show":
+            ok, content = agent_skills.lire(arg, ctx.cwd)
+            ctx.note(content if ok else content)
+        elif sous == "use":
+            nom, _, mission = arg.partition(" ")
+            agent_skills.utiliser(nom, mission, ctx)
+        else:
+            ctx.note("Usage : /skills list | create [nom] | show [nom] | use [nom] [mission]")
+        return True
+
+    # ── Sous-agents spécialisés ──
+    if commande == "/agents":
+        sous, arg = decouper(reste)
+        if sous == "list" or not sous:
+            ctx.note("Sous-agents disponibles :")
+            for key, label in agent_subagents.lister():
+                ctx.note(f"  {key:<12} {label}")
+            ctx.note("Commandes : /agents run [role] [mission] | /agents team [mission] | /agents reports")
+        elif sous == "run":
+            role, _, mission = arg.partition(" ")
+            code, output = agent_subagents.executer(role, mission, ctx)
+            ctx.note(output)
+        elif sous == "team":
+            agent_subagents.equipe(arg, ctx)
+        elif sous == "reports":
+            rapports = agent_subagents.rapports_recents(ctx.cwd)
+            ctx.note("\\n".join(str(path.relative_to(ctx.cwd)) for path in rapports) or "Aucun rapport enregistré.")
+        else:
+            ctx.note("Usage : /agents list | /agents run [role] [mission] | /agents team [mission] | /agents reports")
+        return True
+
+    # ── Orchestrateur de missions ──
+    if commande == "/task":
+        sous, arg = decouper(reste)
+        if sous == "resume":
+            agent_engine.reprendre(arg, ctx)
+        elif sous == "list":
+            missions = agent_engine.lister(ctx.cwd)
+            if not missions:
+                ctx.note("Aucune mission enregistrée.")
+            else:
+                for mission in missions[:20]:
+                    ctx.note(
+                        f"{mission.get('id', '?')} | {mission.get('status', '?')} | "
+                        f"{mission.get('summary', 'Mission')}"
+                    )
+        else:
+            agent_engine.executer(reste, ctx)
+        return True
 
     # ── Agent de fichiers ──
     if commande in {"/projet", "/modifier", "/creer", "/refactoriser"}:

@@ -47,6 +47,21 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent_workspace.appliquer(root, proposal["id"])
 
+    def test_tampered_transaction_cannot_escape_project(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "project"
+            root.mkdir()
+            target = root / "app.py"
+            target.write_text("old", encoding="utf-8")
+            proposal = agent_workspace.preparer_diff(root, "app.py", "new")
+            transaction = root / ".darkcodex" / "transactions" / (proposal["id"] + ".json")
+            data = json.loads(transaction.read_text(encoding="utf-8"))
+            data["path"] = "../outside.txt"
+            transaction.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                agent_workspace.appliquer(root, proposal["id"])
+
     def test_path_traversal_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

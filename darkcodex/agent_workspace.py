@@ -53,7 +53,10 @@ def rechercher(root: Path, query: str, glob: str = "*", limit: int = MAX_RESULTS
 def preparer_diff(root: Path, relative: str, new_content: str) -> dict:
     """Prépare une proposition sans toucher au fichier et sauvegarde les deux versions."""
     root = root.resolve()
-    target = (root / relative).resolve()
+    lexical = root / relative
+    if lexical.is_symlink():
+        raise ValueError("Les liens symboliques ne sont pas modifiés.")
+    target = lexical.resolve()
     try:
         target.relative_to(root)
     except ValueError as exc:

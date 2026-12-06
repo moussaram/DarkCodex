@@ -2635,7 +2635,7 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
             ctx.note(f"Apprentissage adaptatif — {data['observations']} observations")
             ctx.note(f"Seuil : {data['minimum_observations']} observations minimum, {data['minimum_success_rate']:.0%} de réussite")
             ctx.note("Stratégies :")
-            ctx.note("\\n".join(
+            ctx.note("\n".join(
                 f"{'RECOMMANDÉE' if item['recommended'] else 'insuffisant'} | {item['strategy']} | "
                 f"{item['successes']}/{item['attempts']} réussites ({item['success_rate']:.0%})"
                 for item in data["strategies"]

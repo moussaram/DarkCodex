@@ -54,9 +54,9 @@ def _load_env(path: Path | None = None) -> None:
 _load_env()
 
 try:  # exécution comme package (uvicorn server.main:app)
-    from . import device, gemini, saspay
+    from . import device, gemini, saspay, memory_api
 except ImportError:  # exécution depuis server/ (uvicorn main:app)
-    import device, gemini, saspay  # type: ignore[no-redef]
+    import device, gemini, saspay, memory_api  # type: ignore[no-redef]
 
 try:  # la version du dépôt déployé = dernière version disponible
     from darkcodex import __version__ as VERSION_DEPOT
@@ -64,6 +64,7 @@ except ImportError:
     VERSION_DEPOT = "0.0.0"
 
 app = FastAPI(title="DarkCodex API", version="2.0")
+app.include_router(memory_api.router)
 
 app.add_middleware(
     CORSMiddleware,

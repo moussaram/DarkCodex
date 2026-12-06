@@ -365,7 +365,7 @@ class SasPayTests(unittest.TestCase):
 
     def test_webhook_valide_declenche_la_reconciliation(self):
         import time
-        corps, ts = b'{"event":"transaction.success","data":{}}', int(time.time())
+        corps, ts = b'{"event":"transaction.success","data":{"id":"txn-1","reference":"ref-1","status":"SUCCESS"}}', int(time.time())
         req = FauxRequest(corps, {"X-Webhook-Signature": signer(corps, "whsec_x", ts), "X-Webhook-Timestamp": str(ts)})
         with mock.patch.dict("os.environ", self.ENV), mock.patch.object(
             srv_main, "_reconcilier", return_value={"ok": True, "credites": 1}
@@ -395,7 +395,7 @@ class WebhookRattrapageTests(unittest.TestCase):
         self.assertEqual(srv_main._session_id_du_webhook({}), "")
 
     def test_webhook_avec_identifiant_traite_ce_paiement_seulement(self):
-        corps = json.dumps({"event": "transaction.success", "data": {"session_id": "s1"}}).encode()
+        corps = json.dumps({"event": "transaction.success", "data": {"id": "txn-1", "reference": "ref-1", "status": "SUCCESS", "session_id": "s1"}}).encode()
         req = self._requete_webhook(corps)
         with mock.patch.dict("os.environ", self.ENV), mock.patch.object(
             srv_device, "lire_paiement", return_value=dict(PAIEMENT)
@@ -409,7 +409,7 @@ class WebhookRattrapageTests(unittest.TestCase):
         rec.assert_not_called()
 
     def test_webhook_sans_identifiant_lance_le_rattrapage(self):
-        corps = b'{"event":"transaction.success","data":{}}'
+        corps = b'{"event":"transaction.success","data":{"id":"txn-2","reference":"ref-2","status":"SUCCESS"}}'
         req = self._requete_webhook(corps)
         with mock.patch.dict("os.environ", self.ENV), mock.patch.object(
             srv_main, "_reconcilier", return_value={"ok": True, "credites": 2}

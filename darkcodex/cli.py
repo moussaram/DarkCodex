@@ -21,6 +21,7 @@ from . import (
     __version__,
     agent_debug,
     agent_engine,
+    agent_subagents,
     agent_fichiers,
     agent_git,
     agent_session,
@@ -1664,6 +1665,11 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if handle_agent_command(line, ctx):
             continue
         if line == "/help":
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ SOUS-AGENTS ━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/agents list{C_END}              → afficher les spécialistes")
+            print(f"  {C_CYAN}/agents run [role] [mission]{C_END} → consulter un spécialiste")
+            print(f"  {C_CYAN}/agents team [mission]{C_END}   → faire collaborer l’équipe")
+            print(f"  {C_CYAN}/agents reports{C_END}          → consulter les rapports récents")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ ORCHESTRATEUR ━━━━━━━━━━━━━━━━━{C_END}")
             print(f"  {C_CYAN}/task [mission]{C_END}           → planifier et exécuter une mission multi-étapes")
             print(f"  {C_CYAN}/task list{C_END}                → afficher les missions sauvegardées")
@@ -2123,6 +2129,27 @@ def generer_agents_md(ctx: Ctx) -> int:
 def handle_agent_command(line: str, ctx: Ctx) -> bool:
     """Route les commandes vers le bon agent. True si traité."""
     commande, reste = decouper(line)
+
+    # ── Sous-agents spécialisés ──
+    if commande == "/agents":
+        sous, arg = decouper(reste)
+        if sous == "list" or not sous:
+            ctx.note("Sous-agents disponibles :")
+            for key, label in agent_subagents.lister():
+                ctx.note(f"  {key:<12} {label}")
+            ctx.note("Commandes : /agents run [role] [mission] | /agents team [mission] | /agents reports")
+        elif sous == "run":
+            role, _, mission = arg.partition(" ")
+            code, output = agent_subagents.executer(role, mission, ctx)
+            ctx.note(output)
+        elif sous == "team":
+            agent_subagents.equipe(arg, ctx)
+        elif sous == "reports":
+            rapports = agent_subagents.rapports_recents(ctx.cwd)
+            ctx.note("\\n".join(str(path.relative_to(ctx.cwd)) for path in rapports) or "Aucun rapport enregistré.")
+        else:
+            ctx.note("Usage : /agents list | /agents run [role] [mission] | /agents team [mission] | /agents reports")
+        return True
 
     # ── Orchestrateur de missions ──
     if commande == "/task":

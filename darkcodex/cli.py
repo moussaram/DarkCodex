@@ -1671,16 +1671,17 @@ def print_reponse(texte: str) -> None:
 
 
 def type_writer(text: str, prefix: str = "", delay: float | None = None) -> None:
-    """Affiche une réponse progressivement, caractère par caractère, dans un vrai terminal.
+    """Affiche une réponse mot par mot dans un vrai terminal.
 
-    La vitesse est réglable avec DARKCODEX_TYPEWRITER_DELAY (secondes/caractère).
-    Les sorties redirigées et les tests restent instantanés.
+    La vitesse est réglable avec DARKCODEX_TYPEWRITER_DELAY (secondes/mot).
+    Les espaces et la ponctuation restent attachés aux mots. Les sorties
+    redirigées et les tests restent instantanés.
     """
     if delay is None:
         try:
-            delay = float(os.environ.get("DARKCODEX_TYPEWRITER_DELAY", "0.002"))
+            delay = float(os.environ.get("DARKCODEX_TYPEWRITER_DELAY", "0.12"))
         except (TypeError, ValueError):
-            delay = 0.002
+            delay = 0.12
 
     contenu = formater_reponse(text, max(24, terminal_columns() - 4))
     try:
@@ -1692,8 +1693,14 @@ def type_writer(text: str, prefix: str = "", delay: float | None = None) -> None
         if prefix:
             sys.stdout.write(prefix)
         if animation_active:
-            for caractere in line:
-                sys.stdout.write(caractere)
+            # Chaque unité contient un mot et les espaces qui le suivent.
+            # La ponctuation reste donc affichée avec le mot correspondant.
+            mots = re.findall(r"\\s*\\S+", line)
+            reste = "".join(mots)
+            if reste != line:
+                mots.append(line[len(reste):])
+            for mot in mots:
+                sys.stdout.write(mot)
                 sys.stdout.flush()
                 time.sleep(delay)
         else:

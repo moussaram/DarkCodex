@@ -185,7 +185,7 @@ class SecurityTests(unittest.TestCase):
 
 
 class TerminalRenderingTests(unittest.TestCase):
-    def test_typewriter_reveals_characters_progressively_in_terminal(self):
+    def test_typewriter_reveals_words_progressively_in_terminal(self):
         class FakeTerminal:
             def __init__(self):
                 self.parts = []
@@ -198,11 +198,11 @@ class TerminalRenderingTests(unittest.TestCase):
 
         terminal = FakeTerminal()
         with mock.patch.object(cli.sys, "stdout", terminal), mock.patch.object(cli, "terminal_columns", return_value=80), mock.patch.object(cli.time, "sleep") as pause:
-            cli.type_writer("Salut", prefix="│ ", delay=0.01)
+            cli.type_writer("Salut tout le monde !", prefix="│ ", delay=0.12)
 
-        self.assertEqual("".join(terminal.parts), "│ Salut\\n")
-        self.assertEqual(pause.call_count, len("Salut"))
-        pause.assert_called_with(0.01)
+        self.assertEqual("".join(terminal.parts), "│ Salut tout le monde !\\n")
+        self.assertEqual(pause.call_count, 4)
+        pause.assert_called_with(0.12)
 
     def test_typewriter_is_instant_when_output_is_not_a_terminal(self):
         import io

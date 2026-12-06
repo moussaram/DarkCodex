@@ -1,51 +1,144 @@
-"""Appel à l'API Gemini côté serveur.
+"""Client Gemini robuste pour l'API centrale DarkCodex.
 
-La clé Gemini est lue uniquement dans l'environnement du serveur
-(GEMINI_API_KEY) : elle ne doit jamais apparaître dans le code client.
+La clé GEMINI_API_KEY reste exclusivement côté serveur (Render).
+Supabase conserve les comptes, soldes et droits d'utilisation ; la clé Google
+n'est jamais envoyée au navigateur ni enregistrée dans une table publique.
 """
-
 from __future__ import annotations
 
 import json
+import logging
 import os
+import random
+import re
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from email.utils import parsedate_to_datetime
 from typing import Any
 
+logger = logging.getLogger("darkcodex.gemini")
+
 DEFAULT_MODEL = "gemini-2.5-flash"
-TIMEOUT_SECONDS = int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "120"))
-SYSTEM_PROMPT = """You are DarkCodex, a powerful terminal coding assistant.
-You provide direct, technical, and complete help for coding, debugging, project analysis,
-terminal workflows, and authorized security work in the user's environment.
-Be concise, technical, and action-oriented."""
+DEFAULT_TIMEOUT = 120
+DEFAULT_RETRIES = 3
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+MAX_HISTORY_MESSAGES = 30
+MAX_MESSAGE_CHARS = 100_000
+
+SYSTEM_PROMPT = """You are DarkCodex, an expert software engineering assistant integrated into a developer terminal.
+Help with programming, debugging, architecture, code review, tests, Git and authorized system administration.
+Be accurate, practical and action-oriented. Explain risks before destructive operations.
+Answer in the language used by the user unless they request another language.
+When code is requested, provide complete, usable code and identify the relevant file paths.
+Never claim to have executed commands, changed files, or deployed anything unless a tool actually did so."""
 
 
 class GeminiError(RuntimeError):
-    """Erreur remontée vers l'API /chat (message déjà lisible par l'utilisateur)."""
+    """Erreur Gemini exploitable par l'API DarkCodex."""
+
+
+def _int_env(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, min(value, maximum))
 
 
 def api_key() -> str:
     key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not key:
-        raise GeminiError("GEMINI_API_KEY absente sur le serveur.")
+    if not key or key == "ta_cle_gemini":
+        raise GeminiError("GEMINI_API_KEY absente ou invalide dans les variables privées de Render.")
     return key
 
 
 def model() -> str:
-    return (os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL)
+    value = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", value):
+        raise GeminiError("GEMINI_MODEL contient un nom de modèle invalide.")
+    return value
 
 
-def _history_contents(historique: list[dict[str, Any]] | None, message: str) -> list[dict[str, Any]]:
+def _history_contents(
+    historique: list[dict[str, Any]] | None, message: str
+) -> list[dict[str, Any]]:
+    if not isinstance(message, str) or not message.strip():
+        raise GeminiError("Le message est vide.")
+    if len(message) > MAX_MESSAGE_CHARS:
+        raise GeminiError(f"Message trop long (maximum {MAX_MESSAGE_CHARS} caractères).")
+
     contents: list[dict[str, Any]] = []
-    for item in historique or []:
-        role = "model" if str(item.get("role", "")).lower() in {"assistant", "model"} else "user"
+    # Ne conserve que les échanges textuels récents et les rôles connus.
+    recent = (historique or [])[-MAX_HISTORY_MESSAGES:]
+    for item in recent:
+        if not isinstance(item, dict):
+            continue
+        role_value = str(item.get("role", "")).lower()
+        if role_value not in {"user", "assistant", "model"}:
+            continue
         text = str(item.get("content") or "").strip()
         if not text:
             continue
-        contents.append({"role": role, "parts": [{"text": text}]})
+        if len(text) > MAX_MESSAGE_CHARS:
+            text = text[-MAX_MESSAGE_CHARS:]
+        role = "model" if role_value in {"assistant", "model"} else "user"
+        # Gemini exige une alternance user/model ; fusionne les messages consécutifs.
+        if contents and contents[-1]["role"] == role:
+            contents[-1]["parts"][0]["text"] += "\n\n" + text
+        else:
+            contents.append({"role": role, "parts": [{"text": text}]})
+
     if not contents or contents[-1]["role"] != "user" or contents[-1]["parts"][0]["text"] != message:
-        contents.append({"role": "user", "parts": [{"text": message}]})
+        if contents and contents[-1]["role"] == "user":
+            contents[-1]["parts"][0]["text"] += "\n\n" + message
+        else:
+            contents.append({"role": "user", "parts": [{"text": message}]})
+
+    # L'API attend un premier message utilisateur.
+    while contents and contents[0]["role"] != "user":
+        contents.pop(0)
+    if not contents:
+        contents = [{"role": "user", "parts": [{"text": message}]}]
     return contents
+
+
+def _retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
+    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+    if retry_after:
+        try:
+            return min(20.0, max(0.0, float(retry_after)))
+        except ValueError:
+            try:
+                date = parsedate_to_datetime(retry_after)
+                return min(20.0, max(0.0, date.timestamp() - time.time()))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return min(12.0, (0.8 * (2 ** attempt)) + random.uniform(0.0, 0.5))
+
+
+def _error_message(status: int, detail: str) -> str:
+    try:
+        parsed = json.loads(detail)
+        message = str((parsed.get("error") or {}).get("message") or "")
+    except (json.JSONDecodeError, AttributeError, TypeError):
+        message = ""
+    safe = {
+        400: "Requête Gemini invalide. Vérifiez le modèle et le format du contexte.",
+        401: "Clé Gemini refusée (HTTP 401). Vérifiez GEMINI_API_KEY dans Render.",
+        403: "Accès Gemini refusé. Vérifiez l'activation de l'API et les restrictions de la clé.",
+        404: "Modèle Gemini introuvable ou indisponible pour cette clé.",
+        429: "Quota ou limite de débit Gemini atteint. Réessayez plus tard ou vérifiez les quotas.",
+        500: "Erreur interne temporaire de Gemini.",
+        502: "Passerelle Gemini temporairement indisponible.",
+        503: "Gemini est temporairement surchargé. Réessayez dans quelques instants.",
+        504: "Gemini a dépassé le délai de réponse. Réessayez avec une demande plus courte.",
+    }
+    base = safe.get(status, f"Gemini a renvoyé HTTP {status}.")
+    if message:
+        logger.warning("Gemini HTTP %s: %s", status, message[:300])
+    return base
 
 
 def appeler_gemini(
@@ -53,56 +146,114 @@ def appeler_gemini(
     historique: list[dict[str, Any]] | None = None,
     user_id: str | None = None,
 ) -> tuple[str, int]:
-    """Retourne (reponse, tokens_utilises). Lève GeminiError en cas d'échec."""
+    """Retourne (réponse, tokens réellement déclarés par Gemini)."""
+    key = api_key()
+    selected_model = model()
+    timeout = _int_env("GEMINI_TIMEOUT_SECONDS", DEFAULT_TIMEOUT, 10, 300)
+    retries = _int_env("GEMINI_MAX_RETRIES", DEFAULT_RETRIES, 0, 5)
+    max_output = _int_env("GEMINI_MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS, 256, 32768)
+
     body = {
         "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
         "contents": _history_contents(historique, message),
-        "generationConfig": {"temperature": 0.2},
+        "generationConfig": {
+            "temperature": 0.2,
+            "topP": 0.95,
+            "maxOutputTokens": max_output,
+        },
     }
     endpoint = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model()}:generateContent"
+        f"{urllib.parse.quote(selected_model, safe='')}:generateContent"
     )
     request = urllib.request.Request(
         endpoint,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key()},
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "Accept": "application/json",
+            "x-goog-api-key": key,
+        },
         method="POST",
     )
 
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            data = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:500]
-        raise GeminiError(f"Gemini HTTP {exc.code}: {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise GeminiError(f"Gemini injoignable: {exc.reason}") from exc
-    except TimeoutError as exc:
-        raise GeminiError("Gemini: délai dépassé.") from exc
-    except json.JSONDecodeError as exc:
-        raise GeminiError("Gemini a renvoyé du JSON invalide.") from exc
+    data: dict[str, Any] | None = None
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                raw = response.read()
+                data = json.loads(raw.decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:2000]
+            retryable = exc.code in {429, 500, 502, 503, 504}
+            if retryable and attempt < retries:
+                delay = _retry_delay(exc, attempt)
+                logger.warning(
+                    "Gemini HTTP %s, tentative %s/%s ; nouvel essai dans %.1fs (user=%s)",
+                    exc.code, attempt + 1, retries, delay, user_id or "unknown",
+                )
+                time.sleep(delay)
+                continue
+            raise GeminiError(_error_message(exc.code, detail)) from exc
+        except (TimeoutError, urllib.error.URLError) as exc:
+            if attempt < retries:
+                delay = min(12.0, 0.8 * (2 ** attempt) + random.uniform(0.0, 0.5))
+                logger.warning(
+                    "Gemini réseau/délai, tentative %s/%s ; nouvel essai dans %.1fs",
+                    attempt + 1, retries, delay,
+                )
+                time.sleep(delay)
+                continue
+            if isinstance(exc, TimeoutError):
+                raise GeminiError("Gemini n'a pas répondu dans le délai configuré.") from exc
+            raise GeminiError("Impossible de joindre l'API Gemini. Vérifiez la connexion du serveur.") from exc
+        except json.JSONDecodeError as exc:
+            raise GeminiError("Gemini a renvoyé une réponse JSON invalide.") from exc
 
-    parts: list[str] = []
-    for candidate in data.get("candidates", []):
-        for part in (candidate.get("content") or {}).get("parts", []):
-            text = part.get("text")
-            if text:
-                parts.append(text)
+    if not isinstance(data, dict):
+        raise GeminiError("Réponse Gemini vide ou invalide.")
+
+    prompt_feedback = data.get("promptFeedback") or {}
+    if prompt_feedback.get("blockReason"):
+        raise GeminiError("La demande a été bloquée par les règles de sécurité de Gemini.")
+
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise GeminiError("Gemini n'a renvoyé aucune réponse. Reformulez votre demande.")
+    candidate = candidates[0]
+    parts = []
+    for part in (candidate.get("content") or {}).get("parts", []):
+        text = part.get("text")
+        if isinstance(text, str) and text:
+            parts.append(text)
     if not parts:
-        raise GeminiError("Gemini n'a renvoyé aucun texte.")
+        finish = str(candidate.get("finishReason") or "").upper()
+        if finish == "SAFETY":
+            raise GeminiError("La réponse a été bloquée par les règles de sécurité de Gemini.")
+        if finish == "MAX_TOKENS":
+            raise GeminiError("La réponse a atteint la limite de génération. Augmentez GEMINI_MAX_OUTPUT_TOKENS.")
+        raise GeminiError("Gemini n'a renvoyé aucun contenu textuel.")
 
     usage = data.get("usageMetadata") or {}
     try:
         tokens = int(usage.get("totalTokenCount") or 0)
     except (TypeError, ValueError):
         tokens = 0
-    if not tokens:
+    if tokens <= 0:
         try:
-            tokens = int(usage.get("promptTokenCount") or 0) + int(
-                usage.get("candidatesTokenCount") or 0
-            )
+            tokens = sum(int(usage.get(k) or 0) for k in (
+                "promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount"
+            ))
         except (TypeError, ValueError):
             tokens = 0
 
+    logger.info(
+        "Gemini OK model=%s total_tokens=%s prompt_tokens=%s output_tokens=%s user=%s",
+        selected_model,
+        tokens,
+        usage.get("promptTokenCount", 0),
+        usage.get("candidatesTokenCount", 0),
+        user_id or "unknown",
+    )
     return "\n".join(parts).strip(), max(0, tokens)

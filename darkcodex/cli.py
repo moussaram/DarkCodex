@@ -93,6 +93,7 @@ DEFAULT_CONFIG = {
     "api_timeout_seconds": 1200,
     "editor": os.environ.get("EDITOR", "nano"),
     "max_context_files": 12,
+    "max_context_chars": 40000,
     "app_id": "dc-cli",
     "confirm_always": False,
     "chat_include_files": True,
@@ -446,7 +447,25 @@ def build_context(cwd: Path, store: Store, config: dict, include_files: bool = T
             except OSError:
                 continue
             parts.append(f"\n--- {rel} ---\n{_redact(content, in_file=True)}")
-    return "\n".join(parts)
+    return compact_context(
+        "\\n".join(parts),
+        int(config.get("max_context_chars", DEFAULT_CONFIG["max_context_chars"])),
+    )
+
+
+def compact_context(context: str, max_chars: int = 40000) -> str:
+    """Borne le contexte transmis au modèle sans supprimer ses repères de début/fin."""
+    try:
+        limit = max(4000, min(200000, int(max_chars)))
+    except (TypeError, ValueError):
+        limit = 40000
+    if len(context) <= limit:
+        return context
+    marker = "\\n\\n[Contexte compacté par DarkCodex : contenu intermédiaire omis pour respecter le budget.]\\n\\n"
+    available = max(0, limit - len(marker))
+    debut = int(available * 0.72)
+    fin = available - debut
+    return context[:debut] + marker + (context[-fin:] if fin else "")
 
 
 def config_timeout(config: dict, default: int = 1200) -> int:

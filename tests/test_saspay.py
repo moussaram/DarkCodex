@@ -160,6 +160,34 @@ class SasPayRequestTests(unittest.TestCase):
                 with self.assertRaisesRegex(saspay.SasPayError, "non JSON"):
                     saspay._appel("GET", "/countries/")
 
+    def test_transaction_listing_uses_official_filters_and_cursor_pagination(self):
+        session = FakeSession([FakeResponse(body={
+            "success": True,
+            "data": {"next": "cursor-next", "results": [{"status": "SUCCESS"}]},
+        })])
+        with mock.patch.dict(os.environ, {"SASPAY_API_KEY": "sk_test_demo"}, clear=True):
+            with mock.patch("server.saspay.requests.Session", return_value=session):
+                result = saspay.lister_transactions(
+                    status="success", search="DarkCodex", page_size=999, cursor="next-token"
+                )
+        self.assertEqual(result["results"][0]["status"], "SUCCESS")
+        params = session.calls[0][1]["params"]
+        self.assertEqual(params["status"], "SUCCESS")
+        self.assertEqual(params["page_size"], 200)
+        self.assertEqual(params["search"], "DarkCodex")
+        self.assertEqual(params["cursor"], "next-token")
+
+    def test_transaction_listing_rejects_unknown_status_filter(self):
+        with self.assertRaises(saspay.SasPayError):
+            saspay.lister_transactions(status="UNKNOWN")
+
+    def test_list_endpoint_accepts_data_array_envelope(self):
+        session = FakeSession([FakeResponse(body={"success": True, "data": [{"iso_code": "BJ"}]})])
+        with mock.patch.dict(os.environ, {"SASPAY_API_KEY": "sk_test_demo"}, clear=True):
+            with mock.patch("server.saspay.requests.Session", return_value=session):
+                result = saspay.lister_pays()
+        self.assertEqual(result, [{"iso_code": "BJ"}])
+
     def test_amount_is_decimal_string_and_positive(self):
         self.assertEqual(saspay._montant_decimal(1250), "1250.00")
         with self.assertRaises(saspay.SasPayError):

@@ -347,7 +347,7 @@ class SasPayTests(unittest.TestCase):
             self.assertEqual(req.call_args.kwargs["headers"]["Authorization"], "Bearer sk_test_abc")
 
     def test_erreur_saspay_ne_fuit_pas_la_cle(self):
-        with mock.patch.dict("os.environ", self.ENV), mock.patch.object(srv_saspay.requests, "request") as req:
+        with mock.patch.dict("os.environ", self.ENV), mock.patch("server.saspay.requests.Session") as session_factory:
             req = session_factory.return_value.request
             req.return_value.ok = False
             req.return_value.status_code = 401

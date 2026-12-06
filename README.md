@@ -155,6 +155,7 @@ Tout se passe sur le serveur (`server/`), jamais dans le terminal.
 Les routes de consultation du compte marchand sont protégées par le header `X-SasPay-Admin-Token` et la variable Render `SASPAY_ADMIN_TOKEN` :
 
 - `GET /admin/saspay/diagnostic` : configuration et environnement sans afficher les secrets ;
+- `GET /admin/saspay/test` : vérifie la clé auprès d'une route marchand et teste la disponibilité des réseaux ;
 - `GET /admin/saspay/transactions` : historique SasPay paginé, filtres statut/recherche ;
 - `GET /admin/saspay/soldes` : soldes marchands par pays ;
 - `GET /admin/saspay/tarifs` : réseaux et tarifs applicables ;

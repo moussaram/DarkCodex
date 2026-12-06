@@ -83,6 +83,28 @@ Alternatives:
 export DARKCODEX_API_KEY="ta_cle_gemini"
 ```
 
+## Intégration Gemini, Render et Supabase
+
+Le flux de production est le suivant :
+
+1. Le terminal envoie le message à l'API DarkCodex hébergée sur Render (`POST /chat`).
+2. Render appelle Gemini avec `GEMINI_API_KEY` (secret serveur, jamais envoyé au navigateur).
+3. Gemini renvoie le texte et les compteurs de tokens.
+4. Render demande à Supabase de débiter le solde de l'utilisateur via la fonction SQL `debiter_tokens`.
+5. Supabase reste la source de vérité pour les comptes, les profils, les plans et les soldes.
+
+**Ne stockez pas la clé Gemini dans une table publique Supabase et ne l'ajoutez pas au dépôt GitHub.** Dans l'architecture actuelle, elle doit être configurée comme variable privée du service Render. Supabase ne doit contenir que les données de compte et de consommation nécessaires.
+
+Variables Gemini à configurer dans Render → DarkCodex → Environment :
+
+- `GEMINI_API_KEY` : clé créée dans Google AI Studio.
+- `GEMINI_MODEL` : `gemini-2.5-flash` (valeur par défaut).
+- `GEMINI_MAX_RETRIES` : `3` (nouvelles tentatives sur erreurs temporaires).
+- `GEMINI_TIMEOUT_SECONDS` : `120`.
+- `GEMINI_MAX_OUTPUT_TOKENS` : `8192`.
+
+Les variables Supabase existantes (`SUPABASE_URL`, `SUPABASE_SERVICE_KEY` et `SUPABASE_ANON_KEY`) restent configurées séparément dans Render. La clé de service Supabase ne doit jamais être exposée au navigateur.
+
 ## Abonnement
 
 DarkCodex fonctionne uniquement avec le serveur central et les comptes : pas de cle

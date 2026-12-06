@@ -572,7 +572,7 @@ def build_context(cwd: Path, store: Store, config: dict, include_files: bool = T
                 continue
             parts.append(f"\n--- {rel} ---\n{_redact(content, in_file=True)}")
     return compact_context(
-        "\\n".join(parts),
+        "\n".join(parts),
         int(config.get("max_context_chars", DEFAULT_CONFIG["max_context_chars"])),
     )
 
@@ -585,7 +585,7 @@ def compact_context(context: str, max_chars: int = 40000) -> str:
         limit = 40000
     if len(context) <= limit:
         return context
-    marker = "\\n\\n[Contexte compacté par DarkCodex : contenu intermédiaire omis pour respecter le budget.]\\n\\n"
+    marker = "\n\n[Contexte compacté par DarkCodex : contenu intermédiaire omis pour respecter le budget.]\n\n"
     available = max(0, limit - len(marker))
     debut = int(available * 0.72)
     fin = available - debut
@@ -2440,7 +2440,7 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
         sous, arg = decouper(reste)
         if sous in {"", "list"}:
             servers = agent_mcp.lister(ctx.cwd)
-            ctx.note("\\n".join(f"{name} → {command}" for name, command in servers) or "Aucun serveur MCP configuré.")
+            ctx.note("\n".join(f"{name} → {command}" for name, command in servers) or "Aucun serveur MCP configuré.")
         elif sous == "add":
             if not ctx.confirm_always("Enregistrer un serveur MCP dans la configuration utilisateur ? La commande sera exécutée lorsque le serveur sera utilisé."):
                 ctx.note("Ajout MCP annulé.")
@@ -2484,7 +2484,7 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
         sous, arg = decouper(reste)
         if sous in {"", "list"}:
             hooks = agent_hooks.afficher(ctx.cwd)
-            ctx.note("\\n".join(f"{event}: {command}" for event, command in hooks) or "Aucun hook configuré.")
+            ctx.note("\n".join(f"{event}: {command}" for event, command in hooks) or "Aucun hook configuré.")
         elif sous == "add":
             event, _, command = arg.partition(" ")
             try:
@@ -2618,7 +2618,7 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
             agent_subagents.equipe(arg, ctx)
         elif sous == "reports":
             rapports = agent_subagents.rapports_recents(ctx.cwd)
-            ctx.note("\\n".join(str(path.relative_to(ctx.cwd)) for path in rapports) or "Aucun rapport enregistré.")
+            ctx.note("\n".join(str(path.relative_to(ctx.cwd)) for path in rapports) or "Aucun rapport enregistré.")
         else:
             ctx.note("Usage : /agents list | /agents run [role] [mission] | /agents team [mission] | /agents reports")
         return True
@@ -2632,15 +2632,15 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
             action, query = decouper(arg)
             if action == "search" and query:
                 entries = mission_memory.search(ctx.cwd, query)
-                ctx.note("\\n".join(
-                    f"[{item['category']}/{item['outcome']}] {item['title']}\\n{item['content'][:1000]}"
+                ctx.note("\n".join(
+                    f"[{item['category']}/{item['outcome']}] {item['title']}\n{item['content'][:1000]}"
                     for item in entries
                 ) or "Aucune expérience pertinente trouvée.")
             else:
                 stats = mission_memory.stats(ctx.cwd)
                 entries = mission_memory.recent(ctx.cwd, 20)
                 ctx.note("Mémoire opérationnelle — " + ", ".join(f"{key}: {value}" for key, value in sorted(stats.items())))
-                ctx.note("\\n".join(
+                ctx.note("\n".join(
                     f"{item['created_at'][:19]} | {item['category']}/{item['outcome']} | {item['title']}"
                     for item in entries
                 ) or "Aucune expérience enregistrée.")

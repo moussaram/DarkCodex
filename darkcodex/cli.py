@@ -24,6 +24,7 @@ from . import (
     agent_subagents,
     agent_skills,
     agent_processes,
+    agent_hooks,
     agent_fichiers,
     agent_git,
     agent_session,
@@ -1667,6 +1668,9 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if handle_agent_command(line, ctx):
             continue
         if line == "/help":
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ HOOKS ━━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/hooks list{C_END}               → afficher les hooks configurés")
+            print(f"  {C_CYAN}/hooks add [event] [cmd]{C_END} → ajouter un hook de projet")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ PROCESSUS ━━━━━━━━━━━━━━━━━━━━━{C_END}")
             print(f"  {C_CYAN}/process start [commande]{C_END} → lancer en arrière-plan")
             print(f"  {C_CYAN}/process list{C_END}            → afficher les processus")
@@ -2142,6 +2146,23 @@ def generer_agents_md(ctx: Ctx) -> int:
 def handle_agent_command(line: str, ctx: Ctx) -> bool:
     """Route les commandes vers le bon agent. True si traité."""
     commande, reste = decouper(line)
+
+    # ── Hooks de projet ──
+    if commande == "/hooks":
+        sous, arg = decouper(reste)
+        if sous in {"", "list"}:
+            hooks = agent_hooks.afficher(ctx.cwd)
+            ctx.note("\\n".join(f"{event}: {command}" for event, command in hooks) or "Aucun hook configuré.")
+        elif sous == "add":
+            event, _, command = arg.partition(" ")
+            try:
+                path = agent_hooks.ajouter(event, command, ctx.cwd)
+                ctx.note(f"Hook ajouté dans {path.relative_to(ctx.cwd)}")
+            except ValueError as exc:
+                ctx.note(str(exc))
+        else:
+            ctx.note("Usage : /hooks list | /hooks add [before_command|after_command|before_task|after_task] [commande]")
+        return True
 
     # ── Processus en arrière-plan ──
     if commande == "/process":

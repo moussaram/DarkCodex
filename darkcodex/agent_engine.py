@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import agent_fichiers, agent_terminal
+from . import agent_fichiers, agent_terminal, agent_subagents
 
 MAX_STEPS = 8
 MAX_PLAN_CHARS = 24000
@@ -124,7 +124,7 @@ def planifier(demande: str, ctx: Any) -> dict[str, Any] | None:
         "N'inclus pas de commandes destructrices. Les chemins doivent être relatifs au projet.\n\n"
         f"Demande utilisateur :\n{demande}\n\nContexte projet :\n{contexte}"
     )
-    code, output = ctx.ask(prompt)
+    code, output = agent_subagents.ask_with_retry(ctx, prompt)
     if code != 0:
         ctx.note(output)
         return None
@@ -139,7 +139,7 @@ def _run_step(step: dict[str, Any], ctx: Any) -> tuple[bool, str]:
     kind = step["kind"]
     instruction = step["instruction"]
     if kind == "analysis":
-        code, output = ctx.ask(
+        code, output = agent_subagents.ask_with_retry(ctx,
             f"Réalise cette étape d'analyse sur le projet {ctx.cwd}. "
             "N'affirme pas avoir modifié de fichier ou exécuté une commande.\n\n"
             f"Étape : {step['title']}\nObjectif : {instruction}"
@@ -161,7 +161,7 @@ def _run_step(step: dict[str, Any], ctx: Any) -> tuple[bool, str]:
         prompt = agent_fichiers.modify_prompt(target, current, instruction)
     else:
         prompt = agent_fichiers.generate_prompt(target, instruction)
-    code, generated = ctx.ask(prompt)
+    code, generated = agent_subagents.ask_with_retry(ctx, prompt)
     if code != 0:
         return False, generated
     applied = agent_fichiers.appliquer_fichier(

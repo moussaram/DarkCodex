@@ -982,10 +982,15 @@ def show_token_line(used: object, remaining: object) -> None:
     print(box(f"💬 Tokens utilisés : {fmt_tokens(used)} | 💰 Restants : {fmt_tokens(remaining)}"))
 
 
-def server_answer(session: dict, prompt: str) -> tuple[int, str, dict]:
-    """POST /chat. Retourne (0, reponse, donnees) ou (code_http, erreur, donnees)."""
+def server_answer(
+    session: dict,
+    prompt: str,
+    historique: list[dict] | None = None,
+) -> tuple[int, str, dict]:
+    """POST /chat avec l'historique local utile à la continuité conversationnelle."""
+    payload = {"message": prompt, "historique": (historique or [])[-12:]}
     status, data = api_call_session(
-        session, "/chat", method="POST", payload={"message": prompt}, timeout=300
+        session, "/chat", method="POST", payload=payload, timeout=300
     )
     if status == 200:
         return 0, str(data.get("reponse") or ""), data
@@ -1856,6 +1861,14 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if not ok_cout:
             print(f"\n{C_RED}{message_cout}{C_END}\n")
             continue
+        # Capture l'historique AVANT d'insérer le message courant. On récupère
+        # les échanges du même dossier, même s'ils proviennent d'un lancement
+        # précédent du CLI : la continuité ne dépend donc pas du processus.
+        historique_chat = [
+            {"role": str(row["role"]), "content": str(row["content"])}
+            for row in store.recent_messages(cwd, limit=12)
+            if str(row["role"]) in {"user", "assistant"}
+        ]
         store.add_message(session_id, "user", line)
         context = build_context(cwd, store, config, include_files=bool(config.get("chat_include_files", True)))
         
@@ -1863,7 +1876,11 @@ def cmd_chat(args: argparse.Namespace) -> int:
         tokens_used = tokens_left = None
         debut_reponse = time.time()
         if session:
-            code, output, data = server_answer(session, f"{context}\n\nUser request:\n{line}")
+            code, output, data = server_answer(
+                session,
+                f"{context}\n\nUser request:\n{line}",
+                historique=historique_chat,
+            )
             print(" " * 40, end="\r")  # Clear loader
             if code == 402:
                 show_exhausted()

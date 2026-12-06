@@ -133,6 +133,19 @@ class SecurityTests(unittest.TestCase):
 
 
 class TerminalRenderingTests(unittest.TestCase):
+    def test_wordmark_uses_large_two_line_logo_on_mobile_width(self):
+        with mock.patch.object(cli, "terminal_columns", return_value=40):
+            banner = cli._construire_banniere()
+        self.assertGreaterEqual(banner.count("█"), 1)
+        self.assertIn("Assistant IA de programmation", banner)
+        self.assertGreaterEqual(len(banner.splitlines()), 11)
+
+    def test_wordmark_keeps_single_large_line_on_wide_terminal(self):
+        with mock.patch.object(cli, "terminal_columns", return_value=80):
+            banner = cli._construire_banniere()
+        self.assertGreaterEqual(len(banner.splitlines()), 6)
+        self.assertIn("Assistant IA de programmation", banner)
+
     def test_wraps_long_paragraphs_to_screen_width(self):
         texte = "DarkCodex doit présenter ses réponses proprement sur les petits écrans Android afin que chaque phrase reste facile à lire."
         rendu = cli.formater_reponse(texte, largeur=32)

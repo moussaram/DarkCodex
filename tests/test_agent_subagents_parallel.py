@@ -33,6 +33,30 @@ class ParallelSubagentTests(unittest.TestCase):
             reports = agent_subagents.rapports_recents(Path(tmp), limit=10)
             self.assertEqual(len([p for p in reports if p.name.endswith("-team.md")]), 1)
 
+    def test_retry_transient_error_then_success(self):
+        class FakeCtx:
+            calls = 0
+            def ask(self, prompt):
+                self.calls += 1
+                if self.calls == 1:
+                    return 503, "service indisponible"
+                return 0, "réponse"
+        ctx = FakeCtx()
+        code, output = agent_subagents.ask_with_retry(ctx, "prompt", max_attempts=3)
+        self.assertEqual((code, output), (0, "réponse"))
+        self.assertEqual(ctx.calls, 2)
+
+    def test_no_retry_for_permanent_error(self):
+        class FakeCtx:
+            calls = 0
+            def ask(self, prompt):
+                self.calls += 1
+                return 400, "requête invalide"
+        ctx = FakeCtx()
+        code, output = agent_subagents.ask_with_retry(ctx, "prompt", max_attempts=3)
+        self.assertEqual(code, 400)
+        self.assertEqual(ctx.calls, 1)
+
     def test_invalid_worker_count_is_bounded(self):
         with tempfile.TemporaryDirectory() as tmp:
             class FakeCtx:

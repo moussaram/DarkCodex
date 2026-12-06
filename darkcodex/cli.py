@@ -1308,15 +1308,16 @@ def _construire_banniere() -> str:
         f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\n"
     )
 
-BANNER = _construire_banniere()
-
-
 def terminal_columns() -> int:
     """Largeur réelle du terminal, avec une valeur de secours pour Termux."""
     try:
         return max(24, shutil.get_terminal_size(fallback=(80, 24)).columns)
     except (OSError, AttributeError):
         return 80
+
+
+# Construire la bannière après la définition de terminal_columns().
+BANNER = _construire_banniere()
 
 
 def formater_reponse(texte: str, largeur: int | None = None) -> str:

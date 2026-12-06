@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import textwrap
 import time
 import uuid
 import urllib.error
@@ -1257,7 +1258,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
     }
     store.add_message(session_id, "assistant", output, json.dumps(meta, ensure_ascii=False))
     memory.remember_conversation(request, output)
-    print(output)
+    print_reponse(output)
     if tokens_used is not None:
         show_token_line(tokens_used, tokens_left)
     return code
@@ -1271,27 +1272,108 @@ C_MAGENTA = "\033[95m"
 C_BOLD = "\033[1m"
 C_END = "\033[0m"
 
-BANNER = f"""{C_RED}{C_BOLD}
- ██████╗  █████╗ ██████╗ ██╗  ██╗ ██████╗ ██████╗ ██████╗ ███████╗██╗  ██╗
- ██╔══██╗██╔══██╗██╔══██╗██║ ██╔╝██╔════╝██╔═══██╗██╔══██╗██╔════╝╚██╗██╔╝
- ██║  ██║███████║██████╔╝█████╔╝ ██║     ██║   ██║██║  ██║█████╗   ╚███╔╝ 
- ██║  ██║██╔══██║██╔══██╗██╔═██╗ ██║     ██║   ██║██║  ██║██╔══╝   ██╔██╗ 
- ██████╔╝██║  ██║██║  ██║██║  ██╗╚██████╗╚██████╔╝██████╔╝███████╗██╔╝ ██╗
- ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝
-{C_END}{C_CYAN}          DarkCodex v{__version__} - Unrestricted AI {C_END}
-"""
+# Wordmark volontairement simple : le nom reste lisible sur les terminaux étroits.
+BANNER = (
+    f"{C_BOLD}\033[97mDARK{C_RED}CODEX{C_END}\n"
+    f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\n"
+)
 
 
-def type_writer(text: str, prefix: str = "", delay: float = 0.001) -> None:
-    """Animates text output character by character (C11 : 0.001 s)."""
-    for line in text.splitlines():
-        sys.stdout.write(prefix)
-        for char in line:
-            sys.stdout.write(char)
-            sys.stdout.flush()
-            time.sleep(delay)
-        sys.stdout.write("\n")
+def terminal_columns() -> int:
+    """Largeur réelle du terminal, avec une valeur de secours pour Termux."""
+    try:
+        return max(24, shutil.get_terminal_size(fallback=(80, 24)).columns)
+    except (OSError, AttributeError):
+        return 80
+
+
+def formater_reponse(texte: str, largeur: int | None = None) -> str:
+    """Recompose les paragraphes et listes à la largeur disponible du terminal."""
+    largeur = max(24, int(largeur or (terminal_columns() - 4)))
+    lignes = (texte or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    resultat: list[str] = []
+    paragraphe: list[str] = []
+    dans_code = False
+
+    def vider_paragraphe() -> None:
+        if not paragraphe:
+            return
+        brut = " ".join(part.strip() for part in paragraphe if part.strip()).strip()
+        paragraphe.clear()
+        if not brut:
+            return
+        match = re.match(r"^(\s*(?:[-*+]\s+|\d+[.)]\s+))", brut)
+        if match:
+            debut = match.group(1)
+            contenu = brut[len(debut):]
+            initial = debut
+            suite = " " * len(debut)
+        elif brut.startswith("> "):
+            initial, suite, contenu = "> ", "> ", brut[2:]
+        else:
+            initial = suite = ""
+            contenu = brut
+        wrapper = textwrap.TextWrapper(
+            width=largeur,
+            initial_indent=initial,
+            subsequent_indent=suite,
+            break_long_words=True,
+            break_on_hyphens=False,
+            replace_whitespace=True,
+            drop_whitespace=True,
+        )
+        resultat.extend(wrapper.wrap(contenu) or [initial.rstrip()])
+
+    for ligne in lignes:
+        if ligne.strip().startswith("```"):
+            vider_paragraphe()
+            dans_code = not dans_code
+            resultat.append(ligne[:largeur])
+            continue
+        if dans_code:
+            # Conserver l'indentation du code et couper uniquement les lignes trop longues.
+            if len(ligne) <= largeur:
+                resultat.append(ligne)
+            else:
+                indentation = len(ligne) - len(ligne.lstrip(" "))
+                prefixe = " " * min(indentation, max(0, largeur - 8))
+                resultat.extend(textwrap.wrap(
+                    ligne.strip(),
+                    width=max(12, largeur - len(prefixe)),
+                    initial_indent=prefixe,
+                    subsequent_indent=prefixe + "  ",
+                    break_long_words=True,
+                    break_on_hyphens=False,
+                ))
+            continue
+        if not ligne.strip():
+            vider_paragraphe()
+            if resultat and resultat[-1] != "":
+                resultat.append("")
+        else:
+            if paragraphe and re.match(r"^\\s*(?:[-*+]\\s+|\\d+[.)]\\s+|#{1,6}\\s+)", ligne):
+                vider_paragraphe()
+            paragraphe.append(ligne)
+
+    vider_paragraphe()
+    while resultat and resultat[-1] == "":
+        resultat.pop()
+    return "\n".join(resultat)
+
+
+def print_reponse(texte: str) -> None:
+    """Affiche aussi les réponses des commandes ponctuelles à la largeur du terminal."""
+    print(formater_reponse(texte, max(24, terminal_columns() - 2)))
+
+
+def type_writer(text: str, prefix: str = "", delay: float = 0.0) -> None:
+    """Affiche une réponse reformatée à la largeur de l'écran."""
+    contenu = formater_reponse(text, max(24, terminal_columns() - 4))
+    for line in contenu.splitlines() or [""]:
+        sys.stdout.write(prefix + line + "\n")
         sys.stdout.flush()
+        if delay > 0:
+            time.sleep(delay)
 
 
 def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict) -> bool:
@@ -1309,7 +1391,7 @@ def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict)
             print(prompt)
             return True
         code, output = call_ai(prompt)
-        print(output)
+        print_reponse(output)
         if code == 0:
             memory.remember_conversation(line, output)
         return True
@@ -1332,7 +1414,7 @@ def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict)
             print(f"Fichier généré: {path}")
             memory.remember_conversation(line, f"Fichier généré: {path}")
         else:
-            print(output)
+            print_reponse(output)
         return True
 
     command, value = line.split(" ", 1)
@@ -1355,7 +1437,7 @@ def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict)
         memory.remember_conversation(line, f"Fichier corrigé: {path}")
         return True
 
-    print(output)
+    print_reponse(output)
     if code == 0:
         memory.remember_conversation(line, output)
     return True
@@ -1479,7 +1561,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
     ecrire_handshake(session or {})  # C13 : handshake rafraîchi à chaque démarrage
     print(memory.startup_message())
     print(langues.format_startup())
-    print(f" {C_BOLD}STATUS:{C_END} {C_GREEN}ONLINE{C_END} | {C_BOLD}ENGINE:{C_END} {C_MAGENTA}{provider.upper()}{C_END} | {C_BOLD}PATH:{C_END} {C_CYAN}{cwd}{C_END}")
+    print_reponse(f"STATUS: ONLINE | ENGINE: {provider.upper()} | PATH: {cwd}")
     mode = statut_compte(session)
     print(f" {C_BOLD}PLAN:{C_END} {C_GREEN}{mode}{C_END}")
     print(f" {C_BOLD}AGENT:{C_END} {C_GREEN}{ctx.mode.upper()}{C_END} | {MODE_LABELS[ctx.mode]}")
@@ -1491,8 +1573,8 @@ def cmd_chat(args: argparse.Namespace) -> int:
         print(f" {C_BOLD}HANDSHAKE:{C_END} {C_GREEN}OK ({hs_raison}){C_END}")
     else:
         print(f" {C_BOLD}HANDSHAKE:{C_END} {C_YELLOW}inactif — {hs_raison}{C_END}")
-    print(f" {C_YELLOW}Commands: /help, /mode, /ask, /projet, /run, /auto, /git, /tests, /session, /config, /exit{C_END}")
-    print(f"{C_CYAN}=" * 60 + f"{C_END}\n")
+    print_reponse("Commands: /help, /mode, /ask, /projet, /run, /auto, /git, /tests, /session, /config, /exit")
+    print(C_CYAN + ("=" * max(12, terminal_columns() - 2)) + C_END + "\n")
 
     while True:
         try:
@@ -1642,7 +1724,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if line.startswith("/traduire "):
             text = line.removeprefix("/traduire ").strip()
             code, output = ai_answer(provider, langues.translate_prompt(text, langues.get_active_language()), config, cwd)
-            print(output)
+            print_reponse(output)
             if code == 0:
                 memory.remember_conversation(line, output)
             continue
@@ -1717,9 +1799,9 @@ def cmd_chat(args: argparse.Namespace) -> int:
         
         # Animate the output with a typewriter effect
         prefix = f"{C_BOLD}{C_CYAN}│{C_END} "
-        type_writer(output, prefix=prefix, delay=0.001)
+        type_writer(output, prefix=prefix, delay=0)
         
-        print(f"{C_BOLD}{C_CYAN}└" + "─" * 58 + f"{C_END}\n")
+        print(f"{C_BOLD}{C_CYAN}└" + "─" * max(12, terminal_columns() - 4) + f"{C_END}\n")
         
         if tokens_used is not None:
             show_token_line(tokens_used, tokens_left)
@@ -1733,12 +1815,12 @@ def run_shell(command: str, cwd: Path, store: Store) -> int:
         proc = subprocess.run(command, shell=True, cwd=cwd, text=True, capture_output=True, timeout=300)
         output = (proc.stdout + proc.stderr).strip()
         if output:
-            print(output)
+            print_reponse(output)
         store.log_run(cwd, command, proc.returncode, output)
         return proc.returncode
     except subprocess.TimeoutExpired as exc:
         output = f"Command timed out: {exc}"
-        print(output)
+        print_reponse(output)
         store.log_run(cwd, command, 124, output)
         return 124
 

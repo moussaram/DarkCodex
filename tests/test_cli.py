@@ -132,5 +132,21 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(security.key_hash("test-secret"), security.key_hash("test-secret"))
 
 
+class TerminalRenderingTests(unittest.TestCase):
+    def test_wraps_long_paragraphs_to_screen_width(self):
+        texte = "DarkCodex doit présenter ses réponses proprement sur les petits écrans Android afin que chaque phrase reste facile à lire."
+        rendu = cli.formater_reponse(texte, largeur=32)
+        self.assertTrue(all(len(ligne) <= 32 for ligne in rendu.splitlines()))
+        self.assertGreater(len(rendu.splitlines()), 1)
+
+    def test_keeps_numbered_lists_separate(self):
+        texte = "Voici les étapes :\n1. Première étape avec une explication suffisamment longue pour être coupée.\n2. Deuxième étape avec une autre explication suffisamment longue."
+        rendu = cli.formater_reponse(texte, largeur=36)
+        lignes = rendu.splitlines()
+        self.assertTrue(any(ligne.startswith("1. ") for ligne in lignes))
+        self.assertTrue(any(ligne.startswith("2. ") for ligne in lignes))
+        self.assertTrue(all(len(ligne) <= 36 for ligne in lignes))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
+import time
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +59,23 @@ def _save_report(cwd: Path, role: str, mission: str, output: str) -> Path:
     )
     return path
 
+def ask_with_retry(ctx: Any, prompt: str, max_attempts: int = 3) -> tuple[int, str]:
+    """Réessaie uniquement les erreurs IA transitoires ; aucune commande n'est relancée."""
+    attempts = max(1, min(int(max_attempts), 3))
+    transient_codes = {408, 425, 429, 500, 502, 503, 504}
+    last_output = ""
+    for attempt in range(attempts):
+        try:
+            code, output = ctx.ask(prompt)
+        except (TimeoutError, ConnectionError, OSError) as exc:
+            code, output = 503, f"{type(exc).__name__}: {exc}"
+        last_output = output
+        if code == 0 or code not in transient_codes or attempt + 1 >= attempts:
+            return code, output
+        time.sleep(0.5 * (2 ** attempt))
+    return 1, last_output
+
+
 def lister() -> list[tuple[str, str]]:
     return [(key, value["label"]) for key, value in ROLES.items()]
 
@@ -80,7 +98,7 @@ def executer(role: str, mission: str, ctx: Any, contexte_precedent: str = "") ->
         f"Mission : {mission}\n"
         f"Conclusions des autres agents :\n{contexte_precedent[-10000:] or '(aucune)'}"
     )
-    code, output = ctx.ask(prompt)
+    code, output = ask_with_retry(ctx, prompt)
     if code != 0:
         return code, output
     path = _save_report(ctx.cwd, key, mission, output)

@@ -1293,25 +1293,29 @@ _LOGO_GLYPHS = {
     "X": ("#..#", ".##.", ".##.", ".##.", "#..#"),
 }
 
-def _grand_logo() -> str:
+def _grand_logo(mots: tuple[str, ...] = ("DARKCODEX",)) -> str:
     lignes = []
-    for ligne in range(5):
-        morceaux = []
-        for lettre in "DARKCODEX":
-            couleur = "\033[97m" if lettre in "DARK" else C_RED
-            pixels = _LOGO_GLYPHS[lettre][ligne].replace("#", "█").replace(".", " ")
-            morceaux.append(f"{C_BOLD}{couleur}{pixels}{C_END}")
-        lignes.append(" ".join(morceaux))
+    for mot in mots:
+        couleur = "\033[97m" if mot == "DARK" else C_RED
+        for ligne in range(5):
+            morceaux = []
+            for lettre in mot:
+                pixels = _LOGO_GLYPHS[lettre][ligne].replace("#", "█").replace(".", " ")
+                morceaux.append(f"{C_BOLD}{couleur}{pixels}{C_END}")
+            lignes.append(" ".join(morceaux))
     return "\n".join(lignes)
 
 def _construire_banniere() -> str:
-    if terminal_columns() >= 48:
-        return (
-            f"{_grand_logo()}\n"
-            f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\n"
-        )
+    largeur = terminal_columns()
+    if largeur >= 60:
+        logo = _grand_logo()
+    elif largeur >= 34:
+        # Deux mots empilés : le nom reste grand sans déborder sur Android.
+        logo = _grand_logo(("DARK", "CODEX"))
+    else:
+        logo = f"{C_BOLD}\033[97mDARK{C_END}\n{C_BOLD}{C_RED}CODEX{C_END}"
     return (
-        f"{C_BOLD}\033[97mDARK{C_RED}CODEX{C_END}\n"
+        f"{logo}\n"
         f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\n"
     )
 

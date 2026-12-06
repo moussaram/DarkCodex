@@ -2629,6 +2629,23 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
         sous, arg = decouper(reste)
         if sous == "resume":
             agent_engine.reprendre(arg, ctx)
+        elif sous == "learn":
+            action, query = decouper(arg)
+            data = adaptive_learning.report(ctx.cwd, query if action == "search" else "")
+            ctx.note(f"Apprentissage adaptatif — {data['observations']} observations")
+            ctx.note(f"Seuil : {data['minimum_observations']} observations minimum, {data['minimum_success_rate']:.0%} de réussite")
+            ctx.note("Stratégies :")
+            ctx.note("\\n".join(
+                f"{'RECOMMANDÉE' if item['recommended'] else 'insuffisant'} | {item['strategy']} | "
+                f"{item['successes']}/{item['attempts']} réussites ({item['success_rate']:.0%})"
+                for item in data["strategies"]
+            ) or "Pas encore assez de données.")
+            if data["recurring_errors"]:
+                ctx.note("Erreurs récurrentes :")
+                ctx.note("\\n".join(
+                    f"{item['occurrences']} missions | {item['pattern']}"
+                    for item in data["recurring_errors"]
+                ))
         elif sous == "memory":
             action, query = decouper(arg)
             if action == "search" and query:

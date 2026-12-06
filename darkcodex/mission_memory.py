@@ -79,6 +79,7 @@ def record_event(
         "error": {"observed", "resolved", "unresolved"},
         "solution": {"validated", "rejected"},
         "delegation": {"completed", "failed"},
+        "strategy": {"success", "failure"},
     }
     if category not in allowed or outcome not in allowed[category]:
         raise ValueError("Catégorie ou résultat de mémoire non autorisé.")

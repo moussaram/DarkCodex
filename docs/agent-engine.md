@@ -119,3 +119,17 @@ Commandes :
 
 - `/task memory` : statistiques et dernières expériences.
 - `/task memory search [mots-clés]` : rechercher des expériences pertinentes.
+
+
+## Apprentissage adaptatif
+
+Le module `darkcodex.adaptive_learning` compare les stratégies réellement utilisées à partir des résultats vérifiés par le moteur. Chaque étape exécutée produit une observation locale de succès ou d'échec, rattachée au type d'étape et au rôle du sous-agent. Les observations sont conservées dans la même base SQLite que la mémoire opérationnelle.
+
+Une stratégie n'est recommandée qu'après au moins trois observations et avec un taux de réussite observé d'au moins 67 %. Le score lissé est affiché pour éviter de traiter un petit échantillon comme une certitude. Les erreurs observées dans plusieurs missions sont signalées comme récurrentes.
+
+L'apprentissage est consultatif : les indications sont ajoutées au contexte de planification, mais le modèle doit les réévaluer. Aucun apprentissage ne modifie les dix documents fondamentaux, la constitution, les permissions, les confirmations ou les règles de sécurité.
+
+Commandes :
+
+- `/task learn` : afficher les statistiques, stratégies et erreurs récurrentes.
+- `/task learn search [mots-clés]` : analyser les expériences proches d'un sujet.

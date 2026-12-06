@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import agent_fichiers, agent_terminal, agent_subagents, mission_memory
+from . import agent_fichiers, agent_terminal, agent_subagents, mission_memory, adaptive_learning
 
 MAX_STEPS = 8
 MAX_PLAN_CHARS = 24000
@@ -165,6 +165,7 @@ def planifier(demande: str, ctx: Any) -> dict[str, Any] | None:
     except Exception:
         contexte = f"Projet : {ctx.cwd}"
     experiences = mission_memory.context_for(ctx.cwd, demande)
+    apprentissage = adaptive_learning.context_for(ctx.cwd, demande)
     memory_context = (
         "\n\nEXPÉRIENCES PERTINENTES DE MISSIONS ANTÉRIEURES (à évaluer, pas à suivre aveuglément) :\n" + experiences
         if experiences else ""
@@ -183,6 +184,7 @@ def planifier(demande: str, ctx: Any) -> dict[str, Any] | None:
         "N'inclus pas de commandes destructrices. Les chemins doivent être relatifs au projet.\n\n"
         f"Demande utilisateur :\n{demande}\n\nContexte projet :\n{contexte}"
         f"{memory_context}"
+        + ("\\n\\n" + apprentissage if apprentissage else "")
     )
     code, output = agent_subagents.ask_with_retry(ctx, prompt)
     if code != 0:
@@ -289,6 +291,12 @@ def executer(demande: str, ctx: Any) -> int:
         step["attempts"] = int(step.get("attempts", 0)) + 1
         success, result = _run_step(step, ctx)
         success, proof = _verifier_etape(step, success, result, ctx.cwd)
+        adaptive_learning.record_step(
+            ctx.cwd, kind=step.get("kind", "analysis"), role=step.get("role", ""),
+            success=success, request=task.get("request", demande if "demande" in locals() else task.get("request", "")),
+            title=step.get("title", "étape"), result=result,
+            task_id=task["id"], step_id=step.get("id", ""), evidence=proof,
+        )
         step["status"] = "completed" if success else "failed"
         step["verification"] = proof
         step["result"] = result[-MAX_PLAN_CHARS:]
@@ -376,6 +384,12 @@ def reprendre(task_id: str, ctx: Any) -> int:
             return 1
         success, result = _run_step(step, ctx)
         success, proof = _verifier_etape(step, success, result, ctx.cwd)
+        adaptive_learning.record_step(
+            ctx.cwd, kind=step.get("kind", "analysis"), role=step.get("role", ""),
+            success=success, request=task.get("request", demande if "demande" in locals() else task.get("request", "")),
+            title=step.get("title", "étape"), result=result,
+            task_id=task["id"], step_id=step.get("id", ""), evidence=proof,
+        )
         step["status"] = "completed" if success else "failed"
         step["verification"] = proof
         step["result"] = result[-MAX_PLAN_CHARS:]

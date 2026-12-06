@@ -1296,10 +1296,10 @@ _LOGO_GLYPHS = {
 def _grand_logo(mots: tuple[str, ...] = ("DARKCODEX",)) -> str:
     lignes = []
     for mot in mots:
-        couleur = "\033[97m" if mot == "DARK" else C_RED
         for ligne in range(5):
             morceaux = []
-            for lettre in mot:
+            for index, lettre in enumerate(mot):
+                couleur = "\033[97m" if (mot == "DARK" or (mot == "DARKCODEX" and index < 4)) else C_RED
                 pixels = _LOGO_GLYPHS[lettre][ligne].replace("#", "█").replace(".", " ")
                 morceaux.append(f"{C_BOLD}{couleur}{pixels}{C_END}")
             lignes.append(" ".join(morceaux))

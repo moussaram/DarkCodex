@@ -964,7 +964,12 @@ def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -
         if cloud_id:
             store.adopt_cloud_conversation(cloud_id, cwd)
             conversation_id = cloud_id
-    # Ne fusionne que les messages de cette conversation cloud.
+    # Les messages retournés appartiennent aux conversations de ce compte.
+    # On adopte la conversation la plus récente et on fusionne son historique.
+    relevant_messages = [
+        item for item in messages
+        if str(item.get("conversation_id") or "") == conversation_id
+    ]
     store.merge_cloud_messages(session_id, relevant_messages)
     store.merge_cloud_memories(memories)
 
@@ -986,8 +991,7 @@ def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -
         "content": str(row["value"]),
         "importance": 4 if "important" in str(row["tags"]).lower() else 3,
         "created_at": str(row["created_at"]),
-        "updated_at": store.now(),
-        "created_at": str(row["created_at"]),
+        "updated_at": str(row["updated_at"] or row["created_at"]),
     } for row in pending_memories]
     status, result = api_call_session(
         session, "/memory/sync", method="POST",

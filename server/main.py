@@ -533,26 +533,55 @@ def _session_id_du_webhook(evenement: dict[str, Any]) -> str:
     return ""
 
 
+@app.api_route("/webhooks/saspay", methods=["GET", "HEAD"], include_in_schema=False)
+def verifier_endpoint_webhook_saspay() -> dict[str, Any]:
+    """SasPay peut sonder l'URL lors de sa création : cette vérification est sans effet."""
+    return {"ok": True, "service": "DarkCodex", "webhook": "ready"}
+
+
 @app.post("/webhooks/saspay")
 async def webhook_saspay(request: Request) -> Any:
-    """Notification SasPay. La signature est contrôlée sur le corps BRUT ; le
-    contenu du webhook n'est qu'un déclencheur : l'état réel est revérifié."""
+    """Notification SasPay.
+
+    Les sondes de configuration non signées sont acquittées sans traitement.
+    Tout événement de paiement réel exige toujours une signature HMAC valide
+    sur le corps brut et un timestamp récent.
+    """
     corps = await request.body()
+    signature = request.headers.get("X-Webhook-Signature", "").strip()
+    horodatage = request.headers.get("X-Webhook-Timestamp", "").strip()
+
+    try:
+        evenement = json.loads(corps) if corps else {}
+    except ValueError as exc:
+        # Certains contrôles d'URL envoient un corps vide/non JSON sans signature.
+        if not signature and not horodatage:
+            return {"ok": True, "verification": True}
+        raise HTTPException(status_code=400, detail="Corps JSON invalide.") from exc
+
+    est_evenement_paiement = (
+        isinstance(evenement, dict)
+        and evenement.get("event") == "transaction.success"
+    )
+
+    # La validation du formulaire SasPay peut envoyer une requête de contrôle
+    # sans signature. On l'accepte uniquement comme ping inoffensif : aucun
+    # crédit, aucune lecture de paiement et aucun traitement métier n'est lancé.
+    if not signature and not horodatage:
+        if not est_evenement_paiement:
+            return {"ok": True, "verification": True}
+        raise HTTPException(status_code=403, detail="Signature webhook manquante.")
+
+    if not signature or not horodatage:
+        raise HTTPException(status_code=403, detail="Signature webhook incomplète.")
+
     try:
         secret = saspay.webhook_secret()
     except saspay.SasPayError as exc:
         return _erreur(exc)
-    if not saspay.verifier_signature(
-        corps,
-        request.headers.get("X-Webhook-Signature", ""),
-        request.headers.get("X-Webhook-Timestamp", ""),
-        secret,
-    ):
+    if not saspay.verifier_signature(corps, signature, horodatage, secret):
         raise HTTPException(status_code=403, detail="Signature invalide.")
-    try:
-        evenement = json.loads(corps)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail="Corps JSON invalide.") from exc
+
     if not isinstance(evenement, dict) or evenement.get("event") != "transaction.success":
         return {"ok": True, "credites": 0}
 

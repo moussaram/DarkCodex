@@ -202,13 +202,16 @@ class Store:
         self.db.commit()
 
     def conversation_id(self, cwd: Path) -> str:
-        row = self.db.execute("select conversation_id from cloud_conversations where cwd = ?", (str(cwd),)).fetchone()
+        # Une identité cloud stable par installation permet de retrouver le même
+        # fil sur Android, Linux et Windows même si les chemins locaux diffèrent.
+        sync_key = "__default__"
+        row = self.db.execute("select conversation_id from cloud_conversations where cwd = ?", (sync_key,)).fetchone()
         if row:
             return str(row["conversation_id"])
         value = str(uuid.uuid4())
         self.db.execute(
             "insert into cloud_conversations(cwd, conversation_id, title, updated_at) values (?, ?, ?, ?)",
-            (str(cwd), value, Path(cwd).name or "Conversation DarkCodex", self.now()),
+            (sync_key, value, "Conversation DarkCodex", self.now()),
         )
         self.db.commit()
         return value
@@ -894,6 +897,66 @@ def api_call_session(
     Un 401 signifie : jeton révoqué ou invalide -> l'utilisateur doit refaire /login.
     """
     return api_call(path, method=method, payload=payload, token=session.get("token"), timeout=timeout)
+
+
+def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -> tuple[bool, str]:
+    """Synchronise les échanges locaux et récupère les souvenirs du compte connecté."""
+    conversation_id = store.conversation_id(cwd)
+    # Pull d'abord : les messages d'un autre appareil entrent dans SQLite
+    # avant que le contexte de Gemini soit construit.
+    status, data = api_call_session(
+        session, "/memory/pull",
+        payload=None,
+        timeout=45,
+    )
+    if status != 200:
+        return False, api_error_text(data)
+    remote = data.get("data") or {}
+    conversations = remote.get("conversations") or []
+    messages = remote.get("messages") or []
+    memories = remote.get("memories") or []
+    # Ne fusionne que les messages de cette conversation cloud.
+    relevant_messages = [m for m in messages if str(m.get("conversation_id")) == conversation_id]
+    store.merge_cloud_messages(session_id, relevant_messages)
+    store.merge_cloud_memories(memories)
+
+    pending = store.pending_cloud_messages(cwd, limit=50)
+    pending_memories = store.pending_cloud_memories(limit=30)
+    if not pending and not pending_memories:
+        store.set_sync_cursor(store.now())
+        return True, "Synchronisé"
+    message_payload = [{
+        "id": str(row["cloud_id"]),
+        "role": str(row["role"]),
+        "content": str(row["content"]),
+        "created_at": str(row["created_at"]),
+    } for row in pending]
+    memory_payload = [{
+        "id": str(row["cloud_id"]),
+        "category": str(row["key"] or "general"),
+        "content": str(row["value"]),
+        "importance": 4 if "important" in str(row["tags"]).lower() else 3,
+        "created_at": str(row["created_at"]),
+        "updated_at": str(row["updated_at"] or row["created_at"]),
+    } for row in pending_memories]
+    status, result = api_call_session(
+        session, "/memory/sync", method="POST",
+        payload={
+            "conversation_id": conversation_id,
+            "title": "Conversation DarkCodex",
+            "device_id": str(uuid.getnode()),
+            "updated_at": store.now(),
+            "messages": message_payload,
+            "memories": memory_payload,
+        },
+        timeout=45,
+    )
+    if status != 200:
+        return False, api_error_text(result)
+    store.mark_cloud_messages([int(row["id"]) for row in pending], [str(row["cloud_id"]) for row in pending])
+    store.mark_cloud_memories([int(row["id"]) for row in pending_memories])
+    store.set_sync_cursor(store.now())
+    return True, "Synchronisé"
 
 
 def ensure_session(interactive: bool = True, announce: bool = True) -> dict | None:
@@ -1584,6 +1647,14 @@ def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict)
         print_reponse(output)
         if code == 0:
             memory.remember_conversation(line, output)
+        # Les faits utiles sont enregistrés dans SQLite puis synchronisés au cloud.
+        for fact in memory.detect_important_facts(line + "\n" + output):
+            if not store.search_memories(fact, limit=1):
+                store.add_memory("fact", fact, "important")
+        if session:
+            sync_ok, sync_info = sync_cloud_memory(session, cwd, store, session_id)
+            if not sync_ok and os.environ.get("DARKCODEX_DEBUG_SYNC") == "1":
+                print(f"{C_YELLOW}[mémoire cloud] {sync_info}{C_END}")
         return True
 
     if line.startswith("/generer "):
@@ -1965,6 +2036,12 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if not ok_cout:
             print(f"\n{C_RED}{message_cout}{C_END}\n")
             continue
+        # Synchronisation discrète avant génération : les messages d'un autre
+        # appareil sont intégrés à SQLite. Une panne cloud ne bloque pas le chat.
+        if session:
+            sync_ok, sync_info = sync_cloud_memory(session, cwd, store, session_id)
+            if not sync_ok and os.environ.get("DARKCODEX_DEBUG_SYNC") == "1":
+                print(f"{C_YELLOW}[mémoire cloud] {sync_info}{C_END}")
         # Capture l'historique AVANT d'insérer le message courant. On récupère
         # les échanges du même dossier, même s'ils proviennent d'un lancement
         # précédent du CLI : la continuité ne dépend donc pas du processus.

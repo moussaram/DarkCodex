@@ -151,17 +151,42 @@ class Store:
                 created_at text not null,
                 foreign key(session_id) references sessions(id)
             );
+            create table if not exists cloud_conversations (
+                cwd text primary key,
+                conversation_id text not null,
+                title text not null default 'Conversation DarkCodex',
+                updated_at text not null
+            );
+            create table if not exists cloud_sync_state (
+                key text primary key,
+                value text not null
+            );
             """
         )
         self.db.commit()
-        # Migration : les bases créées avant C12 n'ont pas meta_json.
-        try:
-            self.db.execute(
-                "alter table messages add column meta_json text not null default ''"
-            )
-            self.db.commit()
-        except sqlite3.OperationalError:
-            pass
+        # Migrations incrémentales : anciennes bases conservées sans perte.
+        for table, column, definition in (
+            ("messages", "meta_json", "text not null default ''"),
+            ("messages", "cloud_id", "text"),
+            ("messages", "cloud_synced", "integer not null default 0"),
+            ("memories", "cloud_id", "text"),
+            ("memories", "cloud_synced", "integer not null default 0"),
+            ("memories", "updated_at", "text"),
+        ):
+            try:
+                self.db.execute(f"alter table {table} add column {column} {definition}")
+                self.db.commit()
+            except sqlite3.OperationalError:
+                pass
+        # Les messages déjà présents avant cette migration reçoivent un UUID
+        # stable pour être synchronisés sans réécrire leur contenu.
+        for row in self.db.execute("select id from messages where cloud_id is null").fetchall():
+            self.db.execute("update messages set cloud_id=? where id=?", (str(uuid.uuid4()), int(row["id"])))
+        for row in self.db.execute("select id from memories where cloud_id is null").fetchall():
+            self.db.execute("update memories set cloud_id=? where id=?", (str(uuid.uuid4()), int(row["id"])))
+        self.db.execute("create unique index if not exists messages_cloud_id_idx on messages(cloud_id) where cloud_id is not null")
+        self.db.execute("create unique index if not exists memories_cloud_id_idx on memories(cloud_id) where cloud_id is not null")
+        self.db.commit()
 
     def close(self) -> None:
         self.db.close()
@@ -177,8 +202,103 @@ class Store:
 
     def add_memory(self, key: str, value: str, tags: str = "") -> None:
         self.db.execute(
-            "insert into memories(key, value, tags, created_at) values (?, ?, ?, ?)",
-            (key, value, tags, self.now()),
+            "insert into memories(key, value, tags, created_at, cloud_id, updated_at, cloud_synced) values (?, ?, ?, ?, ?, ?, 0)",
+            (key, value, tags, self.now(), str(uuid.uuid4()), self.now()),
+        )
+        self.db.commit()
+
+    def conversation_id(self, cwd: Path) -> str:
+        # Une identité cloud stable par installation permet de retrouver le même
+        # fil sur Android, Linux et Windows même si les chemins locaux diffèrent.
+        sync_key = "__default__"
+        row = self.db.execute("select conversation_id from cloud_conversations where cwd = ?", (sync_key,)).fetchone()
+        if row:
+            return str(row["conversation_id"])
+        value = str(uuid.uuid4())
+        self.db.execute(
+            "insert into cloud_conversations(cwd, conversation_id, title, updated_at) values (?, ?, ?, ?)",
+            (sync_key, value, "Conversation DarkCodex", self.now()),
+        )
+        self.db.commit()
+        return value
+
+    def adopt_cloud_conversation(self, conversation_id: str, cwd: Path) -> None:
+        self.db.execute(
+            "insert into cloud_conversations(cwd, conversation_id, title, updated_at) values('__default__', ?, 'Conversation DarkCodex', ?) on conflict(cwd) do update set conversation_id=excluded.conversation_id, updated_at=excluded.updated_at",
+            (conversation_id, self.now()),
+        )
+        self.db.commit()
+
+    def pending_cloud_messages(self, cwd: Path, limit: int = 50) -> list[sqlite3.Row]:
+        return list(self.db.execute(
+            """select m.id, m.role, m.content, m.created_at, m.cloud_id
+               from messages m join sessions s on s.id=m.session_id
+               where s.cwd=? and m.cloud_synced=0
+               order by m.id asc limit ?""", (str(cwd), limit)
+        ).fetchall())
+
+    def mark_cloud_messages(self, ids: list[int], cloud_ids: list[str]) -> None:
+        for local_id, cloud_id in zip(ids, cloud_ids):
+            self.db.execute("update messages set cloud_id=?, cloud_synced=1 where id=?", (cloud_id, local_id))
+        self.db.commit()
+
+    def merge_cloud_messages(self, session_id: int, rows: list[dict]) -> int:
+        count = 0
+        for row in rows:
+            cloud_id = str(row.get("id") or "")
+            if not cloud_id:
+                continue
+            exists = self.db.execute("select 1 from messages where cloud_id=?", (cloud_id,)).fetchone()
+            if exists:
+                continue
+            self.db.execute(
+                "insert into messages(session_id, role, content, meta_json, created_at, cloud_id, cloud_synced) values (?, ?, ?, ?, ?, ?, 1)",
+                (session_id, str(row.get("role") or "assistant"), str(row.get("content") or ""),
+                 json.dumps(row.get("metadata") or {}, ensure_ascii=False),
+                 str(row.get("created_at") or self.now()), cloud_id),
+            )
+            count += 1
+        self.db.commit()
+        return count
+
+    def merge_cloud_memories(self, rows: list[dict]) -> int:
+        count = 0
+        for row in rows:
+            cloud_id = str(row.get("id") or "")
+            content = str(row.get("content") or "").strip()
+            if not cloud_id or not content:
+                continue
+            exists = self.db.execute("select 1 from memories where cloud_id=?", (cloud_id,)).fetchone()
+            if exists:
+                continue
+            self.db.execute(
+                "insert into memories(key, value, tags, created_at, cloud_id, updated_at, cloud_synced) values (?, ?, ?, ?, ?, ?, 1)",
+                (str(row.get("category") or "general"), content, "cloud",
+                 str(row.get("created_at") or self.now()), cloud_id, str(row.get("updated_at") or self.now())),
+            )
+            count += 1
+        self.db.commit()
+        return count
+
+    def pending_cloud_memories(self, limit: int = 30) -> list[sqlite3.Row]:
+        return list(self.db.execute(
+            "select id, key, value, created_at, updated_at, cloud_id from memories where cloud_synced=0 order by id asc limit ?",
+            (limit,),
+        ).fetchall())
+
+    def mark_cloud_memories(self, ids: list[int]) -> None:
+        if ids:
+            self.db.executemany("update memories set cloud_synced=1 where id=?", [(i,) for i in ids])
+            self.db.commit()
+
+    def sync_cursor(self) -> str:
+        row = self.db.execute("select value from cloud_sync_state where key='last_pull'").fetchone()
+        return str(row["value"]) if row else ""
+
+    def set_sync_cursor(self, value: str) -> None:
+        self.db.execute(
+            "insert into cloud_sync_state(key,value) values('last_pull',?) on conflict(key) do update set value=excluded.value",
+            (value,),
         )
         self.db.commit()
 
@@ -207,8 +327,8 @@ class Store:
 
     def add_message(self, session_id: int, role: str, content: str, meta_json: str = "") -> None:
         self.db.execute(
-            "insert into messages(session_id, role, content, meta_json, created_at) values (?, ?, ?, ?, ?)",
-            (session_id, role, content, meta_json, self.now()),
+            "insert into messages(session_id, role, content, meta_json, created_at, cloud_id, cloud_synced) values (?, ?, ?, ?, ?, ?, 0)",
+            (session_id, role, content, meta_json, self.now(), str(uuid.uuid4())),
         )
         self.db.commit()
 
@@ -258,8 +378,8 @@ class Store:
             if not content.strip():
                 continue
             self.db.execute(
-                "insert into messages(session_id, role, content, created_at) values (?, ?, ?, ?)",
-                (session_id, role, content[:20000], self.now()),
+                "insert into messages(session_id, role, content, created_at, cloud_id, cloud_synced) values (?, ?, ?, ?, ?, 0)",
+                (session_id, role, content[:20000], self.now(), str(uuid.uuid4())),
             )
             count += 1
         self.db.commit()
@@ -411,7 +531,7 @@ def _redact(text: str, *, in_file: bool = False) -> str:
     return text
 
 
-def build_context(cwd: Path, store: Store, config: dict, include_files: bool = True) -> str:
+def build_context(cwd: Path, store: Store, config: dict, include_files: bool = True, include_recent: bool = True) -> str:
     parts = [f"Working directory: {cwd}"]
     regles = load_agents_rules(cwd)
     if regles:
@@ -432,11 +552,12 @@ def build_context(cwd: Path, store: Store, config: dict, include_files: bool = T
         parts.append("Relevant saved memory:")
         for mem in memories:
             parts.append(f"- {mem['key']}: {_redact(str(mem['value']))} [{mem['tags']}]")
-    recent = store.recent_messages(cwd)
-    if recent:
-        parts.append("Recent conversation:")
-        for msg in recent:
-            parts.append(f"{msg['role']}: {_redact(str(msg['content'])[:1000])}")
+    if include_recent:
+        recent = store.recent_messages(cwd)
+        if recent:
+            parts.append("Recent conversation:")
+            for msg in recent:
+                parts.append(f"{msg['role']}: {_redact(str(msg['content'])[:1000])}")
     if not include_files:
         return "\n".join(parts)
     files = project_files(cwd, int(config.get("max_context_files", 12)))
@@ -792,6 +913,75 @@ def api_call_session(
     return api_call(path, method=method, payload=payload, token=session.get("token"), timeout=timeout)
 
 
+def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -> tuple[bool, str]:
+    """Synchronise les échanges locaux et récupère les souvenirs du compte connecté."""
+    # Pull d'abord pour qu'un nouvel appareil puisse adopter l'identifiant
+    # cloud déjà existant au lieu de créer une conversation parallèle.
+    cursor = store.sync_cursor()
+    query = urllib.parse.urlencode({"limit": 500, **({"since": cursor} if cursor else {})})
+    status, data = api_call_session(
+        session, f"/memory/pull?{query}",
+        payload=None,
+        timeout=45,
+    )
+    if status != 200:
+        return False, api_error_text(data)
+    remote = data.get("data") or {}
+    conversations = remote.get("conversations") or []
+    messages = remote.get("messages") or []
+    memories = remote.get("memories") or []
+    conversation_id = store.conversation_id(cwd)
+    if conversations:
+        latest = max(conversations, key=lambda row: str(row.get("updated_at") or ""))
+        cloud_id = str(latest.get("id") or "")
+        if cloud_id:
+            store.adopt_cloud_conversation(cloud_id, cwd)
+            conversation_id = cloud_id
+    # Ne fusionne que les messages de cette conversation cloud.
+    store.merge_cloud_messages(session_id, relevant_messages)
+    store.merge_cloud_memories(memories)
+
+    pending = store.pending_cloud_messages(cwd, limit=50)
+    pending_memories = store.pending_cloud_memories(limit=30)
+    if not pending and not pending_memories:
+        store.set_sync_cursor(store.now())
+        return True, "Synchronisé"
+    message_payload = [{
+        "id": str(row["cloud_id"]),
+        "role": str(row["role"]),
+        "content": str(row["content"]),
+        "created_at": str(row["created_at"]),
+        "updated_at": store.now(),
+    } for row in pending]
+    memory_payload = [{
+        "id": str(row["cloud_id"]),
+        "category": str(row["key"] or "general"),
+        "content": str(row["value"]),
+        "importance": 4 if "important" in str(row["tags"]).lower() else 3,
+        "created_at": str(row["created_at"]),
+        "updated_at": store.now(),
+        "created_at": str(row["created_at"]),
+    } for row in pending_memories]
+    status, result = api_call_session(
+        session, "/memory/sync", method="POST",
+        payload={
+            "conversation_id": conversation_id,
+            "title": "Conversation DarkCodex",
+            "device_id": "terminal-cli",
+            "updated_at": store.now(),
+            "messages": message_payload,
+            "memories": memory_payload,
+        },
+        timeout=45,
+    )
+    if status != 200:
+        return False, api_error_text(result)
+    store.mark_cloud_messages([int(row["id"]) for row in pending], [str(row["cloud_id"]) for row in pending])
+    store.mark_cloud_memories([int(row["id"]) for row in pending_memories])
+    store.set_sync_cursor(store.now())
+    return True, "Synchronisé"
+
+
 def ensure_session(interactive: bool = True, announce: bool = True) -> dict | None:
     """1. auth.json ? 2. /verify-token ? 3. bienvenue. 4. sinon /login."""
     session = load_auth()
@@ -982,10 +1172,15 @@ def show_token_line(used: object, remaining: object) -> None:
     print(box(f"💬 Tokens utilisés : {fmt_tokens(used)} | 💰 Restants : {fmt_tokens(remaining)}"))
 
 
-def server_answer(session: dict, prompt: str) -> tuple[int, str, dict]:
-    """POST /chat. Retourne (0, reponse, donnees) ou (code_http, erreur, donnees)."""
+def server_answer(
+    session: dict,
+    prompt: str,
+    historique: list[dict] | None = None,
+) -> tuple[int, str, dict]:
+    """POST /chat avec l'historique local utile à la continuité conversationnelle."""
+    payload = {"message": prompt, "historique": (historique or [])[-12:]}
     status, data = api_call_session(
-        session, "/chat", method="POST", payload={"message": prompt}, timeout=300
+        session, "/chat", method="POST", payload=payload, timeout=300
     )
     if status == 200:
         return 0, str(data.get("reponse") or ""), data
@@ -1475,6 +1670,14 @@ def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict)
         print_reponse(output)
         if code == 0:
             memory.remember_conversation(line, output)
+        # Les faits utiles sont enregistrés dans SQLite puis synchronisés au cloud.
+        for fact in memory.detect_important_facts(line + "\n" + output):
+            if not store.search_memories(fact, limit=1):
+                store.add_memory("fact", fact, "important")
+        if session:
+            sync_ok, sync_info = sync_cloud_memory(session, cwd, store, session_id)
+            if not sync_ok and os.environ.get("DARKCODEX_DEBUG_SYNC") == "1":
+                print(f"{C_YELLOW}[mémoire cloud] {sync_info}{C_END}")
         return True
 
     if line.startswith("/generer "):
@@ -1856,14 +2059,32 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if not ok_cout:
             print(f"\n{C_RED}{message_cout}{C_END}\n")
             continue
+        # Synchronisation discrète avant génération : les messages d'un autre
+        # appareil sont intégrés à SQLite. Une panne cloud ne bloque pas le chat.
+        if session:
+            sync_ok, sync_info = sync_cloud_memory(session, cwd, store, session_id)
+            if not sync_ok and os.environ.get("DARKCODEX_DEBUG_SYNC") == "1":
+                print(f"{C_YELLOW}[mémoire cloud] {sync_info}{C_END}")
+        # Capture l'historique AVANT d'insérer le message courant. On récupère
+        # les échanges du même dossier, même s'ils proviennent d'un lancement
+        # précédent du CLI : la continuité ne dépend donc pas du processus.
+        historique_chat = [
+            {"role": str(row["role"]), "content": str(row["content"])}
+            for row in store.recent_messages(cwd, limit=12)
+            if str(row["role"]) in {"user", "assistant"}
+        ]
         store.add_message(session_id, "user", line)
-        context = build_context(cwd, store, config, include_files=bool(config.get("chat_include_files", True)))
+        context = build_context(cwd, store, config, include_files=bool(config.get("chat_include_files", True)), include_recent=not bool(session))
         
         print(f"\n{C_MAGENTA}DarkCodex is processing request...{C_END}", end="\r")
         tokens_used = tokens_left = None
         debut_reponse = time.time()
         if session:
-            code, output, data = server_answer(session, f"{context}\n\nUser request:\n{line}")
+            code, output, data = server_answer(
+                session,
+                f"{context}\n\nUser request:\n{line}",
+                historique=historique_chat,
+            )
             print(" " * 40, end="\r")  # Clear loader
             if code == 402:
                 show_exhausted()

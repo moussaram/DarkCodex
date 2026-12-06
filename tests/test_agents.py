@@ -282,6 +282,22 @@ class AgentFichiersTests(unittest.TestCase):
         self.assertTrue(any("main.py [Python]" in ligne for ligne in lignes))
         self.assertTrue(any("tests/" in ligne for ligne in lignes))
 
+    def test_agent_refuse_ecriture_hors_du_projet(self):
+        cible = Path(self.tmp.name) / "hors_projet.py"
+        ctx = FakeCtx(self.root, confirmation=True)
+        applique = agent_fichiers.appliquer_fichier(cible, "print('x')\\n", ctx, action="creation")
+        self.assertFalse(applique)
+        self.assertFalse(cible.exists())
+        self.assertTrue(any("Chemin refusé" in note for note in ctx.notes))
+
+    def test_agent_ecrit_atomiquement_et_protege_un_nouveau_env(self):
+        cible = self.root / ".env"
+        ctx = FakeCtx(self.root, confirmation=True)
+        applique = agent_fichiers.appliquer_fichier(cible, "SECRET=demo\\n", ctx, action="creation")
+        self.assertTrue(applique)
+        self.assertEqual(cible.read_text(), "SECRET=demo\\n")
+        self.assertTrue(any(kind == "always" for kind, _ in ctx.demandes))
+
     def test_protection_des_fichiers_sensibles(self):
         self.assertTrue(agent_fichiers.protected_path(Path("/tmp/.env")))
         self.assertTrue(agent_fichiers.protected_path(Path("/tmp/.env.local")))

@@ -54,9 +54,9 @@ def _load_env(path: Path | None = None) -> None:
 _load_env()
 
 try:  # exécution comme package (uvicorn server.main:app)
-    from . import device, gemini, saspay
+    from . import device, gemini, saspay, memory_api
 except ImportError:  # exécution depuis server/ (uvicorn main:app)
-    import device, gemini, saspay  # type: ignore[no-redef]
+    import device, gemini, saspay, memory_api  # type: ignore[no-redef]
 
 try:  # la version du dépôt déployé = dernière version disponible
     from darkcodex import __version__ as VERSION_DEPOT
@@ -64,6 +64,18 @@ except ImportError:
     VERSION_DEPOT = "0.0.0"
 
 app = FastAPI(title="DarkCodex API", version="2.0")
+
+# Déclaration directe pour conserver la compatibilité avec les outils/tests
+# qui inspectent app.routes et pour garder une documentation OpenAPI classique.
+@app.post("/memory/sync", tags=["memory"])
+def memory_sync(payload: memory_api.MemorySyncIn, authorization: str | None = Header(None)) -> Any:
+    return memory_api.sync_memory(payload, authorization)
+
+
+@app.get("/memory/pull", tags=["memory"])
+def memory_pull(since: str | None = None, limit: int = 100,
+                authorization: str | None = Header(None)) -> Any:
+    return memory_api.pull_memory(since=since, limit=limit, authorization=authorization)
 
 app.add_middleware(
     CORSMiddleware,

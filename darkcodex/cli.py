@@ -967,7 +967,7 @@ def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -
         payload={
             "conversation_id": conversation_id,
             "title": "Conversation DarkCodex",
-            "device_id": str(uuid.getnode()),
+            "device_id": "terminal-cli",
             "updated_at": store.now(),
             "messages": message_payload,
             "memories": memory_payload,

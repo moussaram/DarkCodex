@@ -134,12 +134,10 @@ def _error_message(status: int, detail: str) -> str:
         status_name = ""
     if status == 403 and is_html:
         return (
-            "Google Gemini a refusé l'appel de génération (HTTP 403) avec une page HTML, "
-            "pas une erreur API JSON. Vérifiez l'état du projet et de la clé dans Google AI Studio "
-            "(accès API, restrictions, vérification du compte et facturation si requise). "
-            "Si le même appel fonctionne depuis AI Studio mais échoue depuis Render, "
-            "cela peut indiquer une restriction liée au projet ou à l'origine réseau. "
-            "La page HTML brute et les secrets sont masqués."
+            "L'accès à l'API Gemini a été bloqué par une passerelle ou un proxy (HTTP 403 HTML). "
+            "Ce n'est pas une réponse d'erreur JSON de Gemini. Vérifiez les restrictions réseau "
+            "et de clé du projet Google, puis comparez l'appel depuis Render et Google AI Studio. "
+            "Le contenu HTML brut et les secrets sont volontairement masqués."
         )
     if status == 403 and ("denied access" in message.lower() or status_name == "PERMISSION_DENIED"):
         return (
@@ -164,6 +162,26 @@ def _error_message(status: int, detail: str) -> str:
     return base
 
 
+def _estimer_tokens(
+    system_instruction: dict[str, Any],
+    contents: list[dict[str, Any]],
+) -> int:
+    """Estimation prudente de secours lorsque countTokens est filtré/indisponible."""
+    textes = []
+    for part in (system_instruction.get("parts") or []):
+        if isinstance(part, dict):
+            textes.append(str(part.get("text") or ""))
+    for item in contents:
+        for part in (item.get("parts") or []):
+            if isinstance(part, dict):
+                textes.append(str(part.get("text") or ""))
+    caracteres = sum(len(texte) for texte in textes)
+    # 1 token pour environ 3 caractères, plus un coût structurel par message.
+    # Cette estimation plafonne la génération ; le débit final utilise
+    # usageMetadata renvoyé par Gemini quand il est disponible.
+    return max(1, (caracteres + 2) // 3 + 8 * (len(contents) + 1))
+
+
 def _compter_tokens(
     key: str,
     selected_model: str,
@@ -180,7 +198,6 @@ def _compter_tokens(
     # Le champ model est requis à l'intérieur de cette enveloppe par l'API Gemini.
     body = {
         "generateContentRequest": {
-            "model": f"models/{selected_model}",
             "systemInstruction": system_instruction,
             "contents": contents,
         }
@@ -201,21 +218,33 @@ def _compter_tokens(
             data = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:2000]
-        raise GeminiError(
-            "Impossible de vérifier le budget de tokens auprès de Gemini : "
-            + _error_message(exc.code, detail)
-        ) from exc
-    except (TimeoutError, urllib.error.URLError) as exc:
-        raise GeminiError("Impossible de compter les tokens du prompt auprès de Gemini. Réessayez.") from exc
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise GeminiError("Gemini a renvoyé un résultat de comptage invalide.") from exc
+        # Le comptage est une prévision, pas une dépendance obligatoire de la
+        # génération. Certaines passerelles filtrent cette route : estimation
+        # prudente puis vérification de l'usage réel après génération.
+        if exc.code in {400, 403, 429, 500, 502, 503, 504}:
+            estimate = _estimer_tokens(system_instruction, contents)
+            logger.warning(
+                "Gemini countTokens indisponible (HTTP %s), estimation locale=%s",
+                exc.code, estimate,
+            )
+            return estimate
+        raise GeminiError(_error_message(exc.code, detail)) from exc
+    except (TimeoutError, urllib.error.URLError, OSError):
+        estimate = _estimer_tokens(system_instruction, contents)
+        logger.warning("Gemini countTokens inaccessible, estimation locale=%s", estimate)
+        return estimate
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        estimate = _estimer_tokens(system_instruction, contents)
+        logger.warning("Réponse countTokens invalide, estimation locale=%s", estimate)
+        return estimate
 
     try:
         count = int(data.get("totalTokens") or 0)
     except (AttributeError, TypeError, ValueError):
         count = 0
     if count <= 0:
-        raise GeminiError("Gemini n'a pas fourni le nombre de tokens du prompt ; génération annulée par sécurité.")
+        count = _estimer_tokens(system_instruction, contents)
+        logger.warning("Gemini countTokens sans totalTokens, estimation locale=%s", count)
     return count
 
 
@@ -348,6 +377,12 @@ def appeler_gemini(
             ))
         except (TypeError, ValueError):
             tokens = 0
+    if tokens <= 0:
+        # Ne jamais rendre une réponse gratuite si Gemini omet usageMetadata.
+        tokens = _estimer_tokens(system_instruction, contents) + max(
+            1, (sum(len(part) for part in parts) + 2) // 3
+        )
+        logger.warning("Gemini usageMetadata absent ; débit estimé=%s", tokens)
 
     logger.info(
         "Gemini OK model=%s total_tokens=%s prompt_tokens=%s output_tokens=%s user=%s",

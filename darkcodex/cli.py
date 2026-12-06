@@ -673,8 +673,15 @@ def api_call(
     timeout: int = 60,
 ) -> tuple[int, dict]:
     """Retourne (code_http, donnees). code_http vaut 0 si le serveur est injoignable."""
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Content-Type": "application/json"}
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    # Certains reverse proxies filtrent le User-Agent Python par défaut.
+    # Une identité stable et Accept JSON réduisent les faux positifs du proxy.
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": f"DarkCodex/{__version__} (terminal-client)",
+    }
+    if data is not None:
+        headers["Content-Type"] = "application/json; charset=utf-8"
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(f"{API_BASE}{path}", data=data, headers=headers, method=method)
@@ -1384,7 +1391,7 @@ def formater_reponse(texte: str, largeur: int | None = None) -> str:
             if resultat and resultat[-1] != "":
                 resultat.append("")
         else:
-            if paragraphe and re.match(r"^\\s*(?:[-*+]\\s+|\\d+[.)]\\s+|#{1,6}\\s+)", ligne):
+            if paragraphe and re.match(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)", ligne):
                 vider_paragraphe()
             paragraphe.append(ligne)
 
@@ -1399,7 +1406,7 @@ def print_reponse(texte: str) -> None:
     print(formater_reponse(texte, max(24, terminal_columns() - 2)))
 
 
-def type_writer(text: str, prefix: str = "", delay: float = 0.0) -> None:
+def type_writer(text: str, prefix: str = "", delay: float = 0.001) -> None:
     """Affiche une réponse reformatée à la largeur de l'écran."""
     contenu = formater_reponse(text, max(24, terminal_columns() - 4))
     for line in contenu.splitlines() or [""]:

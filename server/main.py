@@ -517,19 +517,15 @@ def _reconcilier(limite: int = 30) -> dict[str, Any]:
 
 
 def _session_id_du_webhook(evenement: dict[str, Any]) -> str:
-    """Cherche l'identifiant de session dans le webhook.
+    """Retourne une session checkout uniquement si le payload la fournit.
 
-    Le format exact de SasPay n'est pas confirmé : on essaie plusieurs formes.
-    C'est une simple INDICATION : le paiement est toujours revérifié auprès
-    de SasPay par _traiter_paiement.
+    Dans le format documenté SasPay, data.id est l'identifiant de transaction,
+    pas le checkout-session ID utilisé par DarkCodex. Ne jamais les confondre.
+    Le rapprochement sans session se fait par réconciliation et vérification
+    du statut réel de chaque checkout auprès de SasPay.
     """
     data = evenement.get("data") if isinstance(evenement.get("data"), dict) else {}
-    objets: list[dict[str, Any]] = [evenement, data]
-    for cle in ("object", "session", "checkout_session", "transaction"):
-        sous_objet = data.get(cle)
-        if isinstance(sous_objet, dict):
-            objets.append(sous_objet)
-    for objet in objets:
+    for objet in (evenement, data):
         for cle in ("session_id", "checkout_session_id", "checkout_session"):
             valeur = objet.get(cle)
             if isinstance(valeur, dict):
@@ -597,14 +593,30 @@ async def webhook_saspay(request: Request) -> Any:
     if not saspay.verifier_signature(corps, signature, horodatage, secret):
         raise HTTPException(status_code=403, detail="Signature invalide.")
 
-    if not isinstance(evenement, dict) or evenement.get("event") != "transaction.success":
-        return {"ok": True, "credites": 0}
+    if not isinstance(evenement, dict):
+        raise HTTPException(status_code=400, detail="Enveloppe webhook invalide.")
+
+    # Les autres événements documentés (ex. wallet_transfer.completed) ne
+    # concernent pas les abonnements DarkCodex : ils sont acquittés sans effet.
+    if evenement.get("event") != "transaction.success":
+        return {"ok": True, "ignored": True, "credites": 0}
 
     data = evenement.get("data")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Champ data invalide.")
+
+    # Contrôle de cohérence du format officiel transaction.success.
+    # data.id est l'ID de transaction SasPay, pas le session_id checkout.
+    if not data.get("id") or not data.get("reference"):
+        raise HTTPException(status_code=400, detail="Identifiant ou référence de transaction manquant.")
+    if str(data.get("status") or "").upper() != "SUCCESS":
+        return {"ok": True, "ignored": True, "credites": 0}
+
     logger.info(
-        "Webhook SasPay reçu : clés=%s, clés data=%s",
-        sorted(evenement),
-        sorted(data) if isinstance(data, dict) else type(data).__name__,
+        "Webhook SasPay transaction.success reçu : id=%s, reference=%s, devise=%s",
+        str(data.get("id"))[:12],
+        str(data.get("reference"))[:40],
+        str(data.get("currency") or "")[:8],
     )
     session_id = _session_id_du_webhook(evenement)
     if session_id:

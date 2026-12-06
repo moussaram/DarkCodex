@@ -222,6 +222,13 @@ class Store:
         self.db.commit()
         return value
 
+    def adopt_cloud_conversation(self, conversation_id: str, cwd: Path) -> None:
+        self.db.execute(
+            "insert into cloud_conversations(cwd, conversation_id, title, updated_at) values('__default__', ?, 'Conversation DarkCodex', ?) on conflict(cwd) do update set conversation_id=excluded.conversation_id, updated_at=excluded.updated_at",
+            (conversation_id, self.now()),
+        )
+        self.db.commit()
+
     def pending_cloud_messages(self, cwd: Path, limit: int = 50) -> list[sqlite3.Row]:
         return list(self.db.execute(
             """select m.id, m.role, m.content, m.created_at, m.cloud_id
@@ -908,11 +915,12 @@ def api_call_session(
 
 def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -> tuple[bool, str]:
     """Synchronise les échanges locaux et récupère les souvenirs du compte connecté."""
-    conversation_id = store.conversation_id(cwd)
-    # Pull d'abord : les messages d'un autre appareil entrent dans SQLite
-    # avant que le contexte de Gemini soit construit.
+    # Pull d'abord pour qu'un nouvel appareil puisse adopter l'identifiant
+    # cloud déjà existant au lieu de créer une conversation parallèle.
+    cursor = store.sync_cursor()
+    query = urllib.parse.urlencode({"limit": 500, **({"since": cursor} if cursor else {})})
     status, data = api_call_session(
-        session, "/memory/pull",
+        session, f"/memory/pull?{query}",
         payload=None,
         timeout=45,
     )
@@ -922,8 +930,14 @@ def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -
     conversations = remote.get("conversations") or []
     messages = remote.get("messages") or []
     memories = remote.get("memories") or []
+    conversation_id = store.conversation_id(cwd)
+    if conversations:
+        latest = max(conversations, key=lambda row: str(row.get("updated_at") or ""))
+        cloud_id = str(latest.get("id") or "")
+        if cloud_id:
+            store.adopt_cloud_conversation(cloud_id, cwd)
+            conversation_id = cloud_id
     # Ne fusionne que les messages de cette conversation cloud.
-    relevant_messages = [m for m in messages if str(m.get("conversation_id")) == conversation_id]
     store.merge_cloud_messages(session_id, relevant_messages)
     store.merge_cloud_memories(memories)
 
@@ -937,6 +951,7 @@ def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -
         "role": str(row["role"]),
         "content": str(row["content"]),
         "created_at": str(row["created_at"]),
+        "updated_at": store.now(),
     } for row in pending]
     memory_payload = [{
         "id": str(row["cloud_id"]),
@@ -944,7 +959,8 @@ def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -
         "content": str(row["value"]),
         "importance": 4 if "important" in str(row["tags"]).lower() else 3,
         "created_at": str(row["created_at"]),
-        "updated_at": str(row["updated_at"] or row["created_at"]),
+        "updated_at": store.now(),
+        "created_at": str(row["created_at"]),
     } for row in pending_memories]
     status, result = api_call_session(
         session, "/memory/sync", method="POST",

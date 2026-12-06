@@ -20,6 +20,7 @@ from pathlib import Path
 from . import (
     __version__,
     agent_debug,
+    agent_engine,
     agent_fichiers,
     agent_git,
     agent_session,
@@ -1663,6 +1664,10 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if handle_agent_command(line, ctx):
             continue
         if line == "/help":
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ ORCHESTRATEUR ━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/task [mission]{C_END}           → planifier et exécuter une mission multi-étapes")
+            print(f"  {C_CYAN}/task list{C_END}                → afficher les missions sauvegardées")
+            print(f"  {C_CYAN}/task resume [id]{C_END}        → reprendre une mission interrompue")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ AGENT DE FICHIERS ━━━━━━━━━━━━━━{C_END}")
             print(f"  {C_CYAN}/projet [chemin]{C_END}          → analyser un projet")
             print(f"  {C_CYAN}/lire [fichier]{C_END}           → lire et analyser un fichier")
@@ -2116,8 +2121,29 @@ def generer_agents_md(ctx: Ctx) -> int:
 
 
 def handle_agent_command(line: str, ctx: Ctx) -> bool:
-    """Partie 9 : route les commandes vers le bon agent. True si traité."""
+    """Route les commandes vers le bon agent. True si traité."""
     commande, reste = decouper(line)
+
+    # ── Orchestrateur de missions ──
+    if commande == "/task":
+        sous, arg = decouper(reste)
+        if sous == "resume":
+            agent_engine.reprendre(arg, ctx)
+        elif sous == "list":
+            missions = agent_engine.lister(ctx.cwd)
+            if not missions:
+                ctx.note("Aucune mission enregistrée.")
+            else:
+                for mission in missions[:20]:
+                    ctx.note(
+                        f"{mission.get('id', '?')} | {mission.get('status', '?')} | "
+                        f"{mission.get('summary', 'Mission')}"
+                    )
+        elif sous:
+            ctx.note("Usage : /task [description] | /task list | /task resume [id]")
+        else:
+            agent_engine.executer(reste, ctx)
+        return True
 
     # ── Agent de fichiers ──
     if commande in {"/projet", "/modifier", "/creer", "/refactoriser"}:

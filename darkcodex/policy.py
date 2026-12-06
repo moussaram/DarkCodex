@@ -9,17 +9,17 @@ import re
 from pathlib import Path
 
 _SENSITIVE_COMMANDS: tuple[tuple[str, str], ...] = (
-    (r"\\b(rm|rmdir|del|erase|unlink)\\b", "suppression ou déplacement destructif de fichiers"),
-    (r"\\b(find\\s+.+\\s+-delete)\\b", "suppression de fichiers par recherche"),
-    (r"\\bgit\\s+(push|pull|commit|merge|rebase|cherry-pick|tag)\\b", "modification ou publication de l'historique Git"),
-    (r"\\b(sudo|su)\\b", "élévation de privilèges"),
-    (r"\\b(chmod|chown|setfacl|mount|umount)\\b", "modification des permissions ou du système"),
-    (r"\\b(systemctl|service|kill|pkill|killall|shutdown|reboot|halt)\\b", "action sur un service ou un processus système"),
-    (r"\\b(pip|pip3|npm|npx|pnpm|yarn|apt|apt-get|dnf|yum|brew)\\s+(install|uninstall|remove|upgrade)\\b", "installation ou suppression de logiciels pouvant exécuter du code"),
-    (r"\\b(curl|wget)\\b.*(\\|\\s*(sh|bash|zsh)|\\|\\s*python)", "exécution d'un script téléchargé depuis le réseau"),
-    (r"\\b(docker|podman)\\s+(run|exec|rm|stop|compose)\\b", "action sur un conteneur ou un service"),
-    (r"\\b(kubectl|terraform)\\s+(apply|delete|destroy| taint)\\b", "modification d'une infrastructure distante"),
-    (r"\\b(drop\\s+(table|database|schema)|truncate\\s+table|delete\\s+from|alter\\s+table)\\b", "modification destructive d'une base de données"),
+    (r"\b(rm|rmdir|del|erase|unlink)\b", "suppression ou déplacement destructif de fichiers"),
+    (r"\b(find\s+.+\s+-delete)\b", "suppression de fichiers par recherche"),
+    (r"\bgit\s+(push|pull|commit|merge|rebase|cherry-pick|tag)\b", "modification ou publication de l'historique Git"),
+    (r"\b(sudo|su)\b", "élévation de privilèges"),
+    (r"\b(chmod|chown|setfacl|mount|umount)\b", "modification des permissions ou du système"),
+    (r"\b(systemctl|service|kill|pkill|killall|shutdown|reboot|halt)\b", "action sur un service ou un processus système"),
+    (r"\b(pip|pip3|npm|npx|pnpm|yarn|apt|apt-get|dnf|yum|brew)\s+(install|uninstall|remove|upgrade)\b", "installation ou suppression de logiciels pouvant exécuter du code"),
+    (r"\b(curl|wget)\b.*(\|\s*(sh|bash|zsh)|\|\s*python)", "exécution d'un script téléchargé depuis le réseau"),
+    (r"\b(docker|podman)\s+(run|exec|rm|stop|compose)\b", "action sur un conteneur ou un service"),
+    (r"\b(kubectl|terraform)\s+(apply|delete|destroy| taint)\b", "modification d'une infrastructure distante"),
+    (r"\b(drop\s+(table|database|schema)|truncate\s+table|delete\s+from|alter\s+table)\b", "modification destructive d'une base de données"),
 )
 
 _SENSITIVE_NAMES = {

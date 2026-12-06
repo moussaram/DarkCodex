@@ -65,6 +65,15 @@ class GeminiTokenTests(unittest.TestCase):
         self.assertGreater(count, 0)
         self.assertEqual(count, gemini._estimer_tokens(system, contents))
 
+    def test_count_tokens_uses_estimate_when_network_is_unavailable(self):
+        system = {"parts": [{"text": "You are DarkCodex."}]}
+        contents = [{"role": "user", "parts": [{"text": "Explique ce projet."}]}]
+
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("network down")):
+            count = gemini._compter_tokens("key", "gemini-2.5-flash", system, contents, 10)
+
+        self.assertEqual(count, gemini._estimer_tokens(system, contents))
+
     def test_count_tokens_request_does_not_put_model_inside_generate_request(self):
         system = {"parts": [{"text": "system"}]}
         contents = [{"role": "user", "parts": [{"text": "hello"}]}]

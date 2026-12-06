@@ -1274,8 +1274,8 @@ C_END = "\033[0m"
 
 # Wordmark volontairement simple : le nom reste lisible sur les terminaux étroits.
 BANNER = (
-    f"{C_BOLD}\\033[97mDARK{C_RED}CODEX{C_END}\\n"
-    f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\\n"
+    f"{C_BOLD}\033[97mDARK{C_RED}CODEX{C_END}\n"
+    f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\n"
 )
 
 
@@ -1290,7 +1290,7 @@ def terminal_columns() -> int:
 def formater_reponse(texte: str, largeur: int | None = None) -> str:
     """Recompose les paragraphes et listes à la largeur disponible du terminal."""
     largeur = max(24, int(largeur or (terminal_columns() - 4)))
-    lignes = (texte or "").replace("\\r\\n", "\\n").replace("\\r", "\\n").split("\\n")
+    lignes = (texte or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     resultat: list[str] = []
     paragraphe: list[str] = []
     dans_code = False
@@ -1302,7 +1302,7 @@ def formater_reponse(texte: str, largeur: int | None = None) -> str:
         paragraphe.clear()
         if not brut:
             return
-        match = re.match(r"^(\\s*(?:[-*+]\\s+|\\d+[.)]\\s+))", brut)
+        match = re.match(r"^(\s*(?:[-*+]\s+|\d+[.)]\s+))", brut)
         if match:
             debut = match.group(1)
             contenu = brut[len(debut):]
@@ -1356,14 +1356,14 @@ def formater_reponse(texte: str, largeur: int | None = None) -> str:
     vider_paragraphe()
     while resultat and resultat[-1] == "":
         resultat.pop()
-    return "\\n".join(resultat)
+    return "\n".join(resultat)
 
 
 def type_writer(text: str, prefix: str = "", delay: float = 0.0) -> None:
     """Affiche une réponse reformatée à la largeur de l'écran."""
     contenu = formater_reponse(text, max(24, terminal_columns() - 4))
     for line in contenu.splitlines() or [""]:
-        sys.stdout.write(prefix + line + "\\n")
+        sys.stdout.write(prefix + line + "\n")
         sys.stdout.flush()
         if delay > 0:
             time.sleep(delay)

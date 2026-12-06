@@ -273,7 +273,15 @@ def executer(demande: str, ctx: Any) -> int:
     ctx.note(f"\n🧭 Mission : {task['summary']}")
     ctx.note(f"📋 Plan enregistré : {path.relative_to(ctx.cwd)}")
     ctx.note(f"Étapes prévues : {len(task['steps'])}")
+    completed_ids = set()
     for index, step in enumerate(task["steps"], 1):
+        if any(dep not in completed_ids for dep in step.get("depends_on", [])):
+            step["status"] = "blocked"
+            step["result"] = "Dépendance non terminée."
+            task["status"] = "paused"
+            _save(ctx.cwd, task)
+            ctx.note("Étape bloquée : une dépendance n'est pas terminée.")
+            return 1
         ctx.note(f"\n[{index}/{len(task['steps'])}] {step['title']} ({step['kind']})")
         step["status"] = "running"
         task["updated_at"] = _now()
@@ -299,6 +307,7 @@ def executer(demande: str, ctx: Any) -> int:
             ctx.note(f"⏸️ Mission mise en pause. Identifiant : {task['id']}")
             ctx.note("Corrige le problème puis relance la mission avec /task resume " + task["id"])
             return 1
+        completed_ids.add(step["id"])
     task["status"] = "completed"
     _save(ctx.cwd, task)
     ctx.note(f"\n✅ Mission terminée. Identifiant : {task['id']}")
@@ -371,6 +380,12 @@ def reprendre(task_id: str, ctx: Any) -> int:
         step["result"] = result[-MAX_PLAN_CHARS:]
         task["updated_at"] = _now()
         _save(ctx.cwd, task)
+        if step.get("kind") == "delegate":
+            mission_memory.record_event(ctx.cwd, "delegation", "completed" if success else "failed", "Sous-agent " + str(step.get("role") or "inconnu") + " : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
+        if success:
+            mission_memory.record_event(ctx.cwd, "solution", "validated", "Étape validée : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
+        else:
+            mission_memory.record_event(ctx.cwd, "error", "observed", "Échec : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
         ctx.note(result)
         if not success:
             task["status"] = "paused"

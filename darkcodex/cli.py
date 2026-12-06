@@ -21,6 +21,7 @@ from . import (
     __version__,
     agent_debug,
     agent_engine,
+    mission_memory,
     agent_subagents,
     agent_workspace,
     agent_skills,
@@ -2627,6 +2628,22 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
         sous, arg = decouper(reste)
         if sous == "resume":
             agent_engine.reprendre(arg, ctx)
+        elif sous == "memory":
+            action, query = decouper(arg)
+            if action == "search" and query:
+                entries = mission_memory.search(ctx.cwd, query)
+                ctx.note("\\n".join(
+                    f"[{item['category']}/{item['outcome']}] {item['title']}\\n{item['content'][:1000]}"
+                    for item in entries
+                ) or "Aucune expérience pertinente trouvée.")
+            else:
+                stats = mission_memory.stats(ctx.cwd)
+                entries = mission_memory.recent(ctx.cwd, 20)
+                ctx.note("Mémoire opérationnelle — " + ", ".join(f"{key}: {value}" for key, value in sorted(stats.items())))
+                ctx.note("\\n".join(
+                    f"{item['created_at'][:19]} | {item['category']}/{item['outcome']} | {item['title']}"
+                    for item in entries
+                ) or "Aucune expérience enregistrée.")
         elif sous == "list":
             missions = agent_engine.lister(ctx.cwd)
             if not missions:

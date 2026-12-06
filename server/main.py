@@ -64,7 +64,18 @@ except ImportError:
     VERSION_DEPOT = "0.0.0"
 
 app = FastAPI(title="DarkCodex API", version="2.0")
-app.include_router(memory_api.router)
+
+# Déclaration directe pour conserver la compatibilité avec les outils/tests
+# qui inspectent app.routes et pour garder une documentation OpenAPI classique.
+@app.post("/memory/sync", tags=["memory"])
+def memory_sync(payload: memory_api.MemorySyncIn, authorization: str | None = Header(None)) -> Any:
+    return memory_api.sync_memory(payload, authorization)
+
+
+@app.get("/memory/pull", tags=["memory"])
+def memory_pull(since: str | None = None, limit: int = 100,
+                authorization: str | None = Header(None)) -> Any:
+    return memory_api.pull_memory(since=since, limit=limit, authorization=authorization)
 
 app.add_middleware(
     CORSMiddleware,

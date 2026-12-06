@@ -1958,6 +1958,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
             print(f"  {C_CYAN}/task [mission]{C_END}           → planifier et exécuter une mission multi-étapes")
             print(f"  {C_CYAN}/task list{C_END}                → afficher les missions sauvegardées")
             print(f"  {C_CYAN}/task resume [id]{C_END}        → reprendre une mission interrompue")
+            print(f"  {C_CYAN}/task memory [search mots-clés]{C_END} → consulter les expériences enregistrées")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ AGENT DE FICHIERS ━━━━━━━━━━━━━━{C_END}")
             print(f"  {C_CYAN}/projet [chemin]{C_END}          → analyser un projet")
             print(f"  {C_CYAN}/lire [fichier]{C_END}           → lire et analyser un fichier")

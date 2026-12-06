@@ -283,7 +283,7 @@ class Store:
 
     def pending_cloud_memories(self, limit: int = 30) -> list[sqlite3.Row]:
         return list(self.db.execute(
-            "select id, key, value, created_at, updated_at, cloud_id from memories where cloud_synced=0 order by id asc limit ?",
+            "select id, key, value, tags, created_at, updated_at, cloud_id from memories where cloud_synced=0 order by id asc limit ?",
             (limit,),
         ).fetchall())
 

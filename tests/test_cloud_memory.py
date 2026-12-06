@@ -90,6 +90,15 @@ class CloudMemoryTests(unittest.TestCase):
             self.assertEqual(len(store.recent_messages(Path(tmp), limit=10)), 1)
             store.close()
 
+    def test_pending_cloud_memories_includes_tags_used_by_sync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = cli.Store(Path(tmp) / "darkcodex.sqlite")
+            store.add_memory("project", "Souvenir à synchroniser", "important")
+            rows = store.pending_cloud_memories(limit=10)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["tags"], "important")
+            store.close()
+
     def test_sync_cloud_memory_merges_only_current_conversation_messages(self):
         with tempfile.TemporaryDirectory() as tmp:
             cwd = Path(tmp)

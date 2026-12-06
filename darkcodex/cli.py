@@ -25,6 +25,7 @@ from . import (
     agent_skills,
     agent_processes,
     agent_hooks,
+    agent_mcp,
     agent_fichiers,
     agent_git,
     agent_session,
@@ -1687,6 +1688,11 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if handle_agent_command(line, ctx):
             continue
         if line == "/help":
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ MCP ━━━━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/mcp list{C_END}                 → afficher les serveurs MCP")
+            print(f"  {C_CYAN}/mcp add [nom] [cmd] [args]{C_END} → enregistrer un serveur stdio")
+            print(f"  {C_CYAN}/mcp tools [serveur]{C_END}     → découvrir ses outils")
+            print(f"  {C_CYAN}/mcp call [srv] [outil] [JSON]{C_END} → appeler un outil (confirmation requise)")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ HOOKS ━━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")
             print(f"  {C_CYAN}/hooks list{C_END}               → afficher les hooks configurés")
             print(f"  {C_CYAN}/hooks add [event] [cmd]{C_END} → ajouter un hook de projet")
@@ -2165,6 +2171,44 @@ def generer_agents_md(ctx: Ctx) -> int:
 def handle_agent_command(line: str, ctx: Ctx) -> bool:
     """Route les commandes vers le bon agent. True si traité."""
     commande, reste = decouper(line)
+
+    # ── Serveurs et outils MCP ──
+    if commande == "/mcp":
+        sous, arg = decouper(reste)
+        if sous in {"", "list"}:
+            servers = agent_mcp.lister(ctx.cwd)
+            ctx.note("\\n".join(f"{name} → {command}" for name, command in servers) or "Aucun serveur MCP configuré.")
+        elif sous == "add":
+            try:
+                parts = shlex.split(arg)
+                if len(parts) < 2:
+                    raise ValueError("Usage : /mcp add [nom] [commande] [arguments...]")
+                path = agent_mcp.ajouter(parts[0], parts[1], parts[2:], ctx.cwd)
+                ctx.note(f"Serveur MCP enregistré : {path}")
+            except (ValueError, json.JSONDecodeError) as exc:
+                ctx.note(str(exc))
+        elif sous == "tools":
+            try:
+                for tool in agent_mcp.outils(arg, ctx.cwd):
+                    ctx.note(f"{tool.get('name', '?')} — {tool.get('description', '')}")
+            except (ValueError, RuntimeError, OSError, TimeoutError) as exc:
+                ctx.note(f"Erreur MCP : {exc}")
+        elif sous == "call":
+            server, _, reste_appel = arg.partition(" ")
+            tool, _, raw_args = reste_appel.partition(" ")
+            try:
+                arguments = json.loads(raw_args) if raw_args.strip() else {}
+                if not isinstance(arguments, dict):
+                    raise ValueError("Les arguments MCP doivent être un objet JSON.")
+                if not ctx.confirm_always(f"Appeler l'outil MCP {server}/{tool} ?"):
+                    ctx.note("Appel MCP annulé.")
+                else:
+                    ctx.note(agent_mcp.appeler(server, tool, arguments, ctx.cwd))
+            except (ValueError, RuntimeError, OSError, TimeoutError) as exc:
+                ctx.note(f"Erreur MCP : {exc}")
+        else:
+            ctx.note("Usage : /mcp list | add [nom] [commande] [args] | tools [serveur] | call [serveur] [outil] [JSON]")
+        return True
 
     # ── Hooks de projet ──
     if commande == "/hooks":

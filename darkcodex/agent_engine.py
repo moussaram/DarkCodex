@@ -40,6 +40,11 @@ def _safe_target(root: Path, value: str) -> Path:
         candidate.relative_to(base)
     except ValueError as exc:
         raise ValueError("Le chemin demandé sort du dossier du projet.") from exc
+    if agent_fichiers.protected_path(candidate):
+        raise ValueError("Le moteur de tâches ne modifie pas les fichiers protégés (.env, auth.json).")
+    name = candidate.name.lower()
+    if name.endswith((".pem", ".key", ".p12", ".pfx", ".keystore")) or "secret" in name or "credential" in name:
+        raise ValueError("Le moteur de tâches ne modifie pas les fichiers de secrets ou d'identifiants.")
     return candidate
 
 
@@ -147,6 +152,8 @@ def _run_step(step: dict[str, Any], ctx: Any) -> tuple[bool, str]:
         target = _safe_target(ctx.cwd, step["target"])
     except ValueError as exc:
         return False, str(exc)
+    if kind == "create" and target.exists():
+        return False, f"Création annulée : le fichier existe déjà ({target})."
     if kind == "edit":
         ok, current = agent_fichiers.read_text_file(target)
         if not ok:

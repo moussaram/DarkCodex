@@ -69,7 +69,13 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "X-Webhook-Signature",
+        "X-Webhook-Timestamp",
+        "X-Webhook-Event",
+    ],
 )
 
 logger = logging.getLogger("darkcodex.server")
@@ -559,14 +565,23 @@ async def webhook_saspay(request: Request) -> Any:
             return {"ok": True, "verification": True}
         raise HTTPException(status_code=400, detail="Corps JSON invalide.") from exc
 
-    est_evenement_paiement = (
-        isinstance(evenement, dict)
-        and evenement.get("event") == "transaction.success"
+    type_evenement = (
+        evenement.get("event")
+        if isinstance(evenement, dict)
+        else request.headers.get("X-Webhook-Event", "").strip()
     )
+    est_evenement_paiement = type_evenement == "transaction.success"
 
-    # La validation du formulaire SasPay peut envoyer une requête de contrôle
-    # sans signature. On l'accepte uniquement comme ping inoffensif : aucun
-    # crédit, aucune lecture de paiement et aucun traitement métier n'est lancé.
+    # SasPay envoie explicitement "webhook.test" pour tester l'intégration.
+    # Cet événement ne déclenche aucun paiement ni crédit : on l'acquitte
+    # avant la vérification HMAC afin que le test de configuration fonctionne
+    # même lorsque SasPay vient juste de générer le signing_secret.
+    if type_evenement == "webhook.test":
+        logger.info("Événement de test SasPay reçu.")
+        return {"ok": True, "event": "webhook.test"}
+
+    # Une sonde vide/non signée est sans effet métier et peut être acquittée.
+    # Un véritable événement transaction.success reste toujours signé.
     if not signature and not horodatage:
         if not est_evenement_paiement:
             return {"ok": True, "verification": True}

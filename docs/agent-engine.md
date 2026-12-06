@@ -38,3 +38,33 @@ Les compétences sont des fichiers Markdown `SKILL.md`. Elles peuvent être déf
 - `/skills use [nom] [mission]`
 
 Les skills projet sont prioritaires sur les skills utilisateur portant le même nom.
+
+## Processus en arrière-plan
+
+- `/process start [commande]` : lancer un serveur ou une tâche en arrière-plan.
+- `/process list` : voir les PID et états connus.
+- `/process stop [id]` : arrêter un processus géré.
+- `/process logs [id]` : lire son journal.
+
+Les processus et journaux sont conservés sous `.darkcodex/processes/`. Le démarrage demande une confirmation et l'arrêt exige une confirmation explicite.
+
+## Hooks de cycle de vie
+
+Les hooks du projet sont enregistrés dans `.darkcodex/hooks.json`. Les événements disponibles sont `before_command`, `after_command`, `before_task` et `after_task`.
+
+- `/hooks list`
+- `/hooks add [event] [commande]`
+
+Les hooks de commande s'exécutent avant ou après une commande shell. Chaque hook demande une confirmation et possède un délai maximal de 20 secondes.
+
+## Worktrees Git
+
+- `/git worktree list`
+- `/git worktree add [branche]`
+- `/git worktree remove [branche]`
+
+Les worktrees créés par DarkCodex sont placés dans `.darkcodex/worktrees/`. La suppression nécessite une confirmation explicite.
+
+## Budget de contexte
+
+Le paramètre `max_context_chars` limite la taille du contexte envoyé au modèle (40 000 caractères par défaut). Lorsqu'il est dépassé, DarkCodex conserve le début et la fin du contexte et marque la partie compactée.

@@ -6,7 +6,10 @@ from pathlib import Path
 from typing import Any
 
 def _slug(value: str) -> str:
-    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", (value or "").strip().lower()).strip("-_")
+    raw = (value or "").strip()
+    if raw in {".", ".."} or "/" in raw or "\\\\" in raw or raw.startswith("."):
+        raise ValueError("Les chemins et préfixes de chemin ne sont pas autorisés dans un nom de compétence.")
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw.lower()).strip("-_")
     if not slug or len(slug) > 48:
         raise ValueError("Nom de compétence invalide (1 à 48 caractères alphanumériques).")
     return slug

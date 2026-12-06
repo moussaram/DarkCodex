@@ -177,6 +177,20 @@ class SasPayRequestTests(unittest.TestCase):
         self.assertEqual(params["search"], "DarkCodex")
         self.assertEqual(params["cursor"], "next-token")
 
+    def test_connection_test_checks_authenticated_rates_and_country(self):
+        with mock.patch("server.saspay.mes_tarifs", return_value=[
+            {"country_code": "BJ", "network_code": "mtn_bj"}
+        ]) as rates, mock.patch("server.saspay.lister_pays", return_value=[
+            {"iso_code": "BJ", "name": "Bénin"}
+        ]):
+            with mock.patch.dict(os.environ, {"SASPAY_API_KEY": "sk_test_demo"}, clear=True):
+                result = saspay.tester_connexion()
+        rates.assert_called_once()
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["environment"], "test")
+        self.assertTrue(result["benin_disponible"])
+        self.assertEqual(result["reseaux_configures"], 1)
+
     def test_transaction_listing_rejects_unknown_status_filter(self):
         with self.assertRaises(saspay.SasPayError):
             saspay.lister_transactions(status="UNKNOWN")

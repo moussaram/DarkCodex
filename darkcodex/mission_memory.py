@@ -157,6 +157,24 @@ def context_for(project: Path, query: str, limit: int = 6) -> str:
     return "\n".join(blocks)
 
 
+def resolve_step_errors(project: Path, task_id: str, step_id: str, resolution: str, evidence: str = "") -> bool:
+    """Ajoute une résolution uniquement si cette étape avait une erreur observée."""
+    with _connect(project) as connection:
+        previous = connection.execute(
+            """SELECT title, content FROM mission_experiences
+               WHERE task_id = ? AND step_id = ? AND category = 'error'
+                 AND outcome = 'observed' LIMIT 1""",
+            (task_id[:80], step_id[:80]),
+        ).fetchone()
+    if previous is None:
+        return False
+    return record_event(
+        project, "error", "resolved",
+        "Erreur résolue : " + previous["title"],
+        _clean(resolution), task_id=task_id, step_id=step_id, evidence=evidence,
+    )
+
+
 def stats(project: Path) -> dict[str, int]:
     with _connect(project) as connection:
         rows = connection.execute(

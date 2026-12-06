@@ -1,5 +1,7 @@
 import unittest
 import uuid
+import tempfile
+from pathlib import Path
 from unittest import mock
 
 from server import cloud_memory, memory_api
@@ -65,6 +67,28 @@ class CloudMemoryTests(unittest.TestCase):
         push.assert_called_once()
         self.assertEqual(push.call_args.args[0], USER_ID)
 
+
+    def test_sqlite_sync_schema_preserves_old_messages_and_assigns_cloud_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = cli.Store(Path(tmp) / "darkcodex.sqlite")
+            session_id = store.new_session(Path(tmp), "darkcodex")
+            store.add_message(session_id, "user", "ancien message")
+            row = store.pending_cloud_messages(Path(tmp), limit=10)[0]
+            self.assertTrue(row["cloud_id"])
+            self.assertEqual(row["role"], "user")
+            self.assertEqual(store.conversation_id(Path(tmp)), store.conversation_id(Path(tmp)))
+            store.close()
+
+    def test_merge_cloud_message_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = cli.Store(Path(tmp) / "darkcodex.sqlite")
+            session_id = store.new_session(Path(tmp), "darkcodex")
+            row = {"id": MESSAGE_ID, "role": "assistant", "content": "Réponse cloud",
+                   "created_at": "2026-12-06T10:00:00Z", "metadata": {}}
+            self.assertEqual(store.merge_cloud_messages(session_id, [row]), 1)
+            self.assertEqual(store.merge_cloud_messages(session_id, [row]), 0)
+            self.assertEqual(len(store.recent_messages(Path(tmp), limit=10)), 1)
+            store.close()
 
     def test_cli_sends_local_history_to_chat_api(self):
         history = [{"role": "user", "content": "Nous créons un scraper."},

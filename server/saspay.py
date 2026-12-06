@@ -202,6 +202,21 @@ def lister_pays() -> Any:
     return _appel("GET", "/countries/")
 
 
+def tester_connexion() -> dict[str, Any]:
+    """Vérifie réellement la clé avec une route marchand authentifiée."""
+    rates = mes_tarifs()
+    countries = lister_pays()
+    rate_rows = rates if isinstance(rates, list) else []
+    country_rows = countries if isinstance(countries, list) else []
+    return {
+        "ok": True,
+        "environment": environnement(),
+        "pays_disponibles": len(country_rows),
+        "reseaux_configures": len(rate_rows),
+        "benin_disponible": any(str(row.get("country_code") or row.get("iso_code") or "").upper() == PAYS for row in rate_rows + country_rows if isinstance(row, dict)),
+    }
+
+
 def _montant_decimal(montant: int | Decimal | str) -> str:
     try:
         value = Decimal(str(montant)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

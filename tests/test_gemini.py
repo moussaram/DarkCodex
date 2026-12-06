@@ -43,7 +43,7 @@ class GeminiErrorHandlingTests(unittest.TestCase):
             for index, filename in enumerate(CORE_DOCUMENTS):
                 (folder / filename).write_text(f"CONTENU-{index}-{filename}", encoding="utf-8")
             documents = charger_documents_fondamentaux(folder)
-        self.assertEqual(documents.count("====="), len(CORE_DOCUMENTS))
+        self.assertEqual(documents.count("===== "), len(CORE_DOCUMENTS))
         for index, filename in enumerate(CORE_DOCUMENTS):
             self.assertIn(f"CONTENU-{index}-{filename}", documents)
         self.assertLess(documents.index(CORE_DOCUMENTS[0]), documents.index(CORE_DOCUMENTS[-1]))

@@ -68,3 +68,29 @@ Les worktrees créés par DarkCodex sont placés dans `.darkcodex/worktrees/`. L
 ## Budget de contexte
 
 Le paramètre `max_context_chars` limite la taille du contexte envoyé au modèle (40 000 caractères par défaut). Lorsqu'il est dépassé, DarkCodex conserve le début et la fin du contexte et marque la partie compactée.
+
+## Serveurs MCP
+
+DarkCodex peut lancer des serveurs MCP locaux via stdio. Les serveurs utilisateur sont définis dans `~/.darkcodex/mcp.json`; une configuration de projet dans `.darkcodex/mcp.json` peut remplacer un serveur utilisateur du même nom.
+
+Exemple de configuration :
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/chemin/du/projet"]
+    }
+  }
+}
+```
+
+Commandes :
+
+- `/mcp list` : serveurs configurés.
+- `/mcp add [nom] [commande] [arguments]` : enregistrer un serveur dans la configuration utilisateur.
+- `/mcp tools [serveur]` : découvrir les outils.
+- `/mcp call [serveur] [outil] [JSON]` : appeler un outil après confirmation explicite.
+
+Le client utilise le transport stdio MCP, initialise la session, découvre les outils et limite l'attente à 30 secondes. Les outils distants ne sont jamais appelés automatiquement sans commande explicite.

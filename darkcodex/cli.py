@@ -178,6 +178,12 @@ class Store:
                 self.db.commit()
             except sqlite3.OperationalError:
                 pass
+        # Les messages déjà présents avant cette migration reçoivent un UUID
+        # stable pour être synchronisés sans réécrire leur contenu.
+        for row in self.db.execute("select id from messages where cloud_id is null").fetchall():
+            self.db.execute("update messages set cloud_id=? where id=?", (str(uuid.uuid4()), int(row["id"])))
+        for row in self.db.execute("select id from memories where cloud_id is null").fetchall():
+            self.db.execute("update memories set cloud_id=? where id=?", (str(uuid.uuid4()), int(row["id"])))
         self.db.execute("create unique index if not exists messages_cloud_id_idx on messages(cloud_id) where cloud_id is not null")
         self.db.execute("create unique index if not exists memories_cloud_id_idx on memories(cloud_id) where cloud_id is not null")
         self.db.commit()
@@ -518,7 +524,7 @@ def _redact(text: str, *, in_file: bool = False) -> str:
     return text
 
 
-def build_context(cwd: Path, store: Store, config: dict, include_files: bool = True) -> str:
+def build_context(cwd: Path, store: Store, config: dict, include_files: bool = True, include_recent: bool = True) -> str:
     parts = [f"Working directory: {cwd}"]
     regles = load_agents_rules(cwd)
     if regles:
@@ -539,11 +545,12 @@ def build_context(cwd: Path, store: Store, config: dict, include_files: bool = T
         parts.append("Relevant saved memory:")
         for mem in memories:
             parts.append(f"- {mem['key']}: {_redact(str(mem['value']))} [{mem['tags']}]")
-    recent = store.recent_messages(cwd)
-    if recent:
-        parts.append("Recent conversation:")
-        for msg in recent:
-            parts.append(f"{msg['role']}: {_redact(str(msg['content'])[:1000])}")
+    if include_recent:
+        recent = store.recent_messages(cwd)
+        if recent:
+            parts.append("Recent conversation:")
+            for msg in recent:
+                parts.append(f"{msg['role']}: {_redact(str(msg['content'])[:1000])}")
     if not include_files:
         return "\n".join(parts)
     files = project_files(cwd, int(config.get("max_context_files", 12)))
@@ -2051,7 +2058,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
             if str(row["role"]) in {"user", "assistant"}
         ]
         store.add_message(session_id, "user", line)
-        context = build_context(cwd, store, config, include_files=bool(config.get("chat_include_files", True)))
+        context = build_context(cwd, store, config, include_files=bool(config.get("chat_include_files", True)), include_recent=not bool(session))
         
         print(f"\n{C_MAGENTA}DarkCodex is processing request...{C_END}", end="\r")
         tokens_used = tokens_left = None

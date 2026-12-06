@@ -1670,14 +1670,36 @@ def print_reponse(texte: str) -> None:
     print(formater_reponse(texte, max(24, terminal_columns() - 2)))
 
 
-def type_writer(text: str, prefix: str = "", delay: float = 0.001) -> None:
-    """Affiche une réponse reformatée à la largeur de l'écran."""
+def type_writer(text: str, prefix: str = "", delay: float | None = None) -> None:
+    """Affiche une réponse progressivement, caractère par caractère, dans un vrai terminal.
+
+    La vitesse est réglable avec DARKCODEX_TYPEWRITER_DELAY (secondes/caractère).
+    Les sorties redirigées et les tests restent instantanés.
+    """
+    if delay is None:
+        try:
+            delay = float(os.environ.get("DARKCODEX_TYPEWRITER_DELAY", "0.002"))
+        except (TypeError, ValueError):
+            delay = 0.002
+
     contenu = formater_reponse(text, max(24, terminal_columns() - 4))
+    try:
+        animation_active = delay > 0 and sys.stdout.isatty()
+    except (AttributeError, OSError):
+        animation_active = False
+
     for line in contenu.splitlines() or [""]:
-        sys.stdout.write(prefix + line + "\n")
+        if prefix:
+            sys.stdout.write(prefix)
+        if animation_active:
+            for caractere in line:
+                sys.stdout.write(caractere)
+                sys.stdout.flush()
+                time.sleep(delay)
+        else:
+            sys.stdout.write(line)
+        sys.stdout.write("\n")
         sys.stdout.flush()
-        if delay > 0:
-            time.sleep(delay)
 
 
 def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict) -> bool:
@@ -2160,7 +2182,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
         
         # Animate the output with a typewriter effect
         prefix = f"{C_BOLD}{C_CYAN}│{C_END} "
-        type_writer(output, prefix=prefix, delay=0)
+        type_writer(output, prefix=prefix)
         
         print(f"{C_BOLD}{C_CYAN}└" + "─" * max(12, terminal_columns() - 4) + f"{C_END}\n")
         

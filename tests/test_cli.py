@@ -185,6 +185,34 @@ class SecurityTests(unittest.TestCase):
 
 
 class TerminalRenderingTests(unittest.TestCase):
+    def test_typewriter_reveals_characters_progressively_in_terminal(self):
+        class FakeTerminal:
+            def __init__(self):
+                self.parts = []
+            def write(self, value):
+                self.parts.append(value)
+            def flush(self):
+                pass
+            def isatty(self):
+                return True
+
+        terminal = FakeTerminal()
+        with mock.patch.object(cli.sys, "stdout", terminal), mock.patch.object(cli, "terminal_columns", return_value=80), mock.patch.object(cli.time, "sleep") as pause:
+            cli.type_writer("Salut", prefix="│ ", delay=0.01)
+
+        self.assertEqual("".join(terminal.parts), "│ Salut\\n")
+        self.assertEqual(pause.call_count, len("Salut"))
+        pause.assert_called_with(0.01)
+
+    def test_typewriter_is_instant_when_output_is_not_a_terminal(self):
+        import io
+        output = io.StringIO()
+        with mock.patch.object(cli.sys, "stdout", output), mock.patch.object(cli, "terminal_columns", return_value=80), mock.patch.object(cli.time, "sleep") as pause:
+            cli.type_writer("Réponse", delay=0.01)
+
+        self.assertEqual(output.getvalue(), "Réponse\\n")
+        pause.assert_not_called()
+
     def test_wordmark_uses_large_two_line_logo_on_mobile_width(self):
         with mock.patch.object(cli, "terminal_columns", return_value=40):
             banner = cli._construire_banniere()

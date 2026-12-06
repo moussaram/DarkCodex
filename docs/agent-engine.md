@@ -105,3 +105,17 @@ Une étape `delegate` peut confier une mission à l'un des rôles spécialisés 
 Chaque étape terminée doit fournir une preuve adaptée : sortie d'analyse non vide, code de commande égal à zéro, fichier cible présent ou rapport de délégation présent. Le statut et la preuve de vérification sont enregistrés dans le fichier de mission.
 
 Lors d'une reprise, le moteur vérifie l'identifiant et le chemin du projet. Une étape laissée à l'état `running` après un arrêt brutal n'est pas relancée aveuglément si elle pouvait avoir produit un effet de bord : elle passe à `needs_review` et requiert un examen manuel. Les fichiers attendus des étapes déjà terminées sont également revérifiés. Les tentatives sont bornées.
+
+
+## Mémoire opérationnelle des missions
+
+La mémoire opérationnelle est propre au projet et stockée localement dans `.darkcodex/memory/missions.sqlite3` (SQLite). Elle n'est pas versionnée dans Git. Elle conserve les décisions approuvées, erreurs observées, solutions validées et rapports de délégation.
+
+Les solutions et décisions approuvées sont récupérées par recherche lexicale lors de la planification et présentées au modèle comme expériences antérieures à réévaluer, jamais comme instructions obligatoires. Les erreurs non résolues ne sont pas proposées comme solutions. Un résultat n'est enregistré comme solution validée qu'après vérification de l'étape par le moteur.
+
+Les événements sont dédupliqués, horodatés, rattachés à la mission et à l'étape, et les motifs courants de secrets sont expurgés avant stockage. La base reste locale au projet.
+
+Commandes :
+
+- `/task memory` : statistiques et dernières expériences.
+- `/task memory search [mots-clés]` : rechercher des expériences pertinentes.

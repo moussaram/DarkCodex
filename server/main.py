@@ -19,6 +19,7 @@ import asyncio
 import base64
 import json
 import logging
+import hmac
 import os
 import re
 from pathlib import Path
@@ -651,6 +652,73 @@ def config_publique() -> dict[str, str]:
     if not _cle_publique_valide(cle):
         raise HTTPException(status_code=503, detail="SUPABASE_ANON_KEY doit être la clé anon (publique).")
     return {"supabase_url": url, "supabase_anon_key": cle}
+
+
+def _verifier_admin_saspay(token: str | None) -> None:
+    attendu = os.environ.get("SASPAY_ADMIN_TOKEN", "").strip()
+    if not attendu:
+        raise HTTPException(status_code=503, detail="SASPAY_ADMIN_TOKEN non configuré dans Render.")
+    if not token or not hmac.compare_digest(token, attendu):
+        raise HTTPException(status_code=401, detail="Accès administrateur refusé.")
+
+
+@app.get("/admin/saspay/diagnostic")
+def saspay_diagnostic(x_saspay_admin_token: str | None = Header(None, alias="X-SasPay-Admin-Token")) -> Any:
+    """Diagnostic privé : aucune clé ni secret n'est renvoyé."""
+    _verifier_admin_saspay(x_saspay_admin_token)
+    return saspay.configuration_publique_interne()
+
+
+@app.get("/admin/saspay/test")
+def saspay_test_connexion(x_saspay_admin_token: str | None = Header(None, alias="X-SasPay-Admin-Token")) -> Any:
+    """Teste la clé API en appelant les routes marchand SasPay."""
+    _verifier_admin_saspay(x_saspay_admin_token)
+    try:
+        return saspay.tester_connexion()
+    except saspay.SasPayError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/admin/saspay/transactions")
+def saspay_transactions(
+    status: str = "",
+    search: str = "",
+    page_size: int = 50,
+    cursor: str = "",
+    x_saspay_admin_token: str | None = Header(None, alias="X-SasPay-Admin-Token"),
+) -> Any:
+    _verifier_admin_saspay(x_saspay_admin_token)
+    try:
+        return saspay.lister_transactions(status=status, search=search, page_size=page_size, cursor=cursor)
+    except saspay.SasPayError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/admin/saspay/soldes")
+def saspay_soldes(x_saspay_admin_token: str | None = Header(None, alias="X-SasPay-Admin-Token")) -> Any:
+    _verifier_admin_saspay(x_saspay_admin_token)
+    try:
+        return saspay.lister_soldes()
+    except saspay.SasPayError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/admin/saspay/tarifs")
+def saspay_tarifs(x_saspay_admin_token: str | None = Header(None, alias="X-SasPay-Admin-Token")) -> Any:
+    _verifier_admin_saspay(x_saspay_admin_token)
+    try:
+        return saspay.mes_tarifs()
+    except saspay.SasPayError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/admin/saspay/pays")
+def saspay_pays(x_saspay_admin_token: str | None = Header(None, alias="X-SasPay-Admin-Token")) -> Any:
+    _verifier_admin_saspay(x_saspay_admin_token)
+    try:
+        return saspay.lister_pays()
+    except saspay.SasPayError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.get("/plans")

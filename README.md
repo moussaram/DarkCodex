@@ -141,12 +141,26 @@ Les achats de tokens passent par SasPay (mobile money / carte, devise XOF).
 Tout se passe sur le serveur (`server/`), jamais dans le terminal.
 
 1. Exécuter `supabase_paiements.sql` dans le SQL Editor de Supabase.
-2. Renseigner `SASPAY_SECRET_KEY` et `SASPAY_WEBHOOK_SECRET` dans l'environnement
-   du serveur (voir `server/.env.example`). Commencer avec une clé `sk_test_`.
+2. Renseigner `SASPAY_API_KEY`, `SASPAY_WEBHOOK_SECRET` et `SASPAY_ADMIN_TOKEN` dans l'environnement Render (voir `server/.env.example`). Commencer avec une clé `sk_test_` ; l'URL sandbox ou live est sélectionnée automatiquement selon le préfixe de la clé. L'ancien nom `SASPAY_SECRET_KEY` reste accepté temporairement.
 3. Dans le tableau de bord SasPay, créer un webhook vers
    `https://<ton-serveur>/webhooks/saspay` pour l'événement `transaction.success`.
-4. Le site des abonnements appelle :
+4. Le site des packs de tokens appelle :
    - `POST /paiement/creer` avec `{"plan": "starter"}` (jeton de l'utilisateur) :
      la réponse contient `checkout_url` (rediriger le client) et `session_id` ;
    - puis `POST /confirmer-paiement` avec `{"session_id": "..."}` quand le client revient.
    Les tokens sont aussi crédités automatiquement après le webhook.
+
+### Administration SasPay privée
+
+Les routes de consultation du compte marchand sont protégées par le header `X-SasPay-Admin-Token` et la variable Render `SASPAY_ADMIN_TOKEN` :
+
+- `GET /admin/saspay/diagnostic` : configuration et environnement sans afficher les secrets ;
+- `GET /admin/saspay/test` : vérifie la clé auprès d'une route marchand et teste la disponibilité des réseaux ;
+- `GET /admin/saspay/transactions` : historique SasPay paginé, filtres statut/recherche ;
+- `GET /admin/saspay/soldes` : soldes marchands par pays ;
+- `GET /admin/saspay/tarifs` : réseaux et tarifs applicables ;
+- `GET /admin/saspay/pays` : pays supportés.
+
+Ne configure jamais `SASPAY_ADMIN_TOKEN` avec la clé API SasPay. Les routes de retrait/payout ne sont pas exposées : elles déplacent des fonds et nécessitent une autorisation distincte ainsi qu'une IP whitelistée.
+
+Le catalogue actuel vend des packs de tokens à paiement unique. Les endpoints documentés SasPay consultés ne suffisent pas à confirmer la prise en charge d'un prélèvement récurrent automatique ; ne pas activer de renouvellement automatique avant confirmation du fournisseur.

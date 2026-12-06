@@ -6,3 +6,10 @@ services:
     buildCommand: pip install -r server/requirements.txt
     startCommand: uvicorn server.main:app --host 0.0.0.0 --port $PORT
     plan: free
+    envVars:
+      - key: SASPAY_API_KEY
+        sync: false
+      - key: SASPAY_WEBHOOK_SECRET
+        sync: false
+      - key: SASPAY_ADMIN_TOKEN
+        sync: false

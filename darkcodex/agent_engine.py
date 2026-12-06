@@ -385,6 +385,7 @@ def reprendre(task_id: str, ctx: Any) -> int:
             mission_memory.record_event(ctx.cwd, "delegation", "completed" if success else "failed", "Sous-agent " + str(step.get("role") or "inconnu") + " : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
         if success:
             mission_memory.record_event(ctx.cwd, "solution", "validated", "Étape validée : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
+            mission_memory.resolve_step_errors(ctx.cwd, task["id"], step.get("id", ""), "La reprise de cette étape a réussi.", proof)
         else:
             mission_memory.record_event(ctx.cwd, "error", "observed", "Échec : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
         ctx.note(result)

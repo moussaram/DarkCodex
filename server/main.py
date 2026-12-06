@@ -669,6 +669,16 @@ def saspay_diagnostic(x_saspay_admin_token: str | None = Header(None, alias="X-S
     return saspay.configuration_publique_interne()
 
 
+@app.get("/admin/saspay/test")
+def saspay_test_connexion(x_saspay_admin_token: str | None = Header(None, alias="X-SasPay-Admin-Token")) -> Any:
+    """Teste la clé API en appelant les routes marchand SasPay."""
+    _verifier_admin_saspay(x_saspay_admin_token)
+    try:
+        return saspay.tester_connexion()
+    except saspay.SasPayError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @app.get("/admin/saspay/transactions")
 def saspay_transactions(
     status: str = "",

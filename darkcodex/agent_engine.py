@@ -16,7 +16,7 @@ from . import agent_fichiers, agent_terminal, agent_subagents
 
 MAX_STEPS = 8
 MAX_PLAN_CHARS = 24000
-KINDS = {"analysis", "command", "edit", "create"}
+KINDS = {"analysis", "command", "edit", "create", "delegate"}
 
 
 def _now() -> str:
@@ -83,15 +83,67 @@ def extract_plan(text: str) -> dict[str, Any]:
             raise ValueError(f"L'étape {index} doit préciser un fichier cible.")
         if kind == "command" and not target:
             raise ValueError(f"L'étape {index} doit préciser une commande.")
+        role = str(item.get("role") or "").strip().lower()
+        if kind == "delegate" and role not in agent_subagents.ROLES:
+            raise ValueError(f"L'étape {index} doit préciser un rôle valide : {', '.join(agent_subagents.ROLES)}.")
+        dependencies = item.get("depends_on", [])
+        if isinstance(dependencies, int):
+            dependencies = [dependencies]
+        if not isinstance(dependencies, list):
+            raise ValueError(f"Les dépendances de l'étape {index} doivent être une liste.")
+        normalized_dependencies = []
+        for dependency in dependencies:
+            if not isinstance(dependency, int) or dependency < 1 or dependency >= index:
+                raise ValueError(f"Dépendance invalide à l'étape {index} : seules les étapes précédentes sont autorisées.")
+            normalized_dependencies.append(f"step-{dependency}")
         clean.append({
+            "id": f"step-{index}",
             "title": title,
             "kind": kind,
+            "role": role if kind == "delegate" else "",
+            "depends_on": normalized_dependencies,
             "target": target[:500],
             "instruction": instruction[:5000],
             "status": "pending",
+            "attempts": 0,
             "result": "",
+            "verification": "",
         })
+    targets = [step["target"] for step in clean if step["kind"] in {"edit", "create"}]
+    if len(targets) != len(set(targets)):
+        raise ValueError("Le plan contient plusieurs modifications de la même cible. Fusionne ces étapes.")
     return {"summary": str(data.get("summary") or "Mission DarkCodex").strip()[:500], "steps": clean}
+
+
+def _verifier_etape(step: dict[str, Any], success: bool, result: str, root: Path) -> tuple[bool, str]:
+    """Vérifie une preuve concrète avant de marquer une étape comme terminée."""
+    if not success:
+        return False, "Échec d'exécution : " + result
+    kind = step.get("kind")
+    if kind == "analysis":
+        ok = bool(result.strip())
+        return ok, "sortie d'analyse non vide" if ok else "aucun résultat d'analyse fourni"
+    if kind == "command":
+        ok = "code 0" in result.lower()
+        return ok, "code de sortie 0" if ok else "code de sortie non confirmé"
+    if kind in {"edit", "create"}:
+        try:
+            ok = _safe_target(root, step.get("target", "")).is_file()
+        except (ValueError, OSError):
+            ok = False
+        return ok, "fichier cible présent après exécution" if ok else "fichier cible absent après exécution"
+    if kind == "delegate":
+        match = re.search(r"Rapport enregistré : (.+)", result)
+        if not match:
+            return False, "le sous-agent n'a fourni aucun chemin de rapport vérifiable"
+        report = (root / match.group(1).strip()).resolve()
+        try:
+            report.relative_to((root / ".darkcodex" / "agents").resolve())
+        except ValueError:
+            return False, "le rapport du sous-agent se trouve hors du dossier autorisé"
+        ok = report.is_file() and report.stat().st_size > 0
+        return ok, "rapport du sous-agent enregistré" if ok else "rapport du sous-agent absent ou vide"
+    return False, "type d'étape non vérifiable"
 
 
 def _save(root: Path, task: dict[str, Any]) -> Path:
@@ -116,11 +168,13 @@ def planifier(demande: str, ctx: Any) -> dict[str, Any] | None:
         "Tu es l'orchestrateur de DarkCodex. Décompose la demande en étapes concrètes, "
         "ordonnées et vérifiables. Ne prétends pas avoir exécuté une action.\n"
         "Réponds UNIQUEMENT en JSON selon ce schéma : "
-        '{"summary":"...","steps":[{"title":"...","kind":"analysis|command|edit|create",'
-        '"target":"commande shell ou chemin relatif","instruction":"objectif précis"}]}. '
+        '{"summary":"...","steps":[{"title":"...","kind":"analysis|command|edit|create|delegate",'
+        '"role":"architect|developer|tester|debugger|reviewer|documenter si delegate",'
+        '"depends_on":[1],"target":"commande shell ou chemin relatif","instruction":"objectif précis"}]}. '
         f"Maximum {MAX_STEPS} étapes. Utilise analysis pour lire/raisonner, command pour "
-        "une commande nécessaire, edit pour modifier un fichier existant et create pour "
-        "créer un fichier. Préfère les commandes de test et de lint disponibles. "
+        "une commande nécessaire, edit pour modifier un fichier existant, create pour "
+        "créer un fichier et delegate pour confier une analyse à un spécialiste. "
+        "Déclare les dépendances avec les numéros des étapes précédentes. "
         "N'inclus pas de commandes destructrices. Les chemins doivent être relatifs au projet.\n\n"
         f"Demande utilisateur :\n{demande}\n\nContexte projet :\n{contexte}"
     )
@@ -144,6 +198,9 @@ def _run_step(step: dict[str, Any], ctx: Any) -> tuple[bool, str]:
             "N'affirme pas avoir modifié de fichier ou exécuté une commande.\n\n"
             f"Étape : {step['title']}\nObjectif : {instruction}"
         )
+        return code == 0, output
+    if kind == "delegate":
+        code, output = agent_subagents.executer(step["role"], instruction, ctx)
         return code == 0, output
     if kind == "command":
         code = agent_terminal.executer(step["target"], ctx)
@@ -179,6 +236,18 @@ def executer(demande: str, ctx: Any) -> int:
     plan = planifier(demande, ctx)
     if not plan:
         return 1
+    resume_plan = "\n".join(
+        f"{i}. {step['title']} [{step['kind']}]"
+        + (f" → {step['role']}" if step.get("role") else "")
+        + (f" (dépend de {', '.join(step['depends_on'])})" if step.get("depends_on") else "")
+        for i, step in enumerate(plan["steps"], 1)
+    )
+    confirmer = getattr(ctx, "confirm_always", None)
+    if not callable(confirmer) or not confirmer(
+        f"Valider le plan de mission « {plan['summary']} » ?\n{resume_plan}"
+    ):
+        ctx.note("Plan refusé ou confirmation indisponible. Aucune étape exécutée.")
+        return 1
     task = {
         "id": uuid.uuid4().hex[:12],
         "created_at": _now(),
@@ -198,8 +267,11 @@ def executer(demande: str, ctx: Any) -> int:
         step["status"] = "running"
         task["updated_at"] = _now()
         _save(ctx.cwd, task)
+        step["attempts"] = int(step.get("attempts", 0)) + 1
         success, result = _run_step(step, ctx)
+        success, proof = _verifier_etape(step, success, result, ctx.cwd)
         step["status"] = "completed" if success else "failed"
+        step["verification"] = proof
         step["result"] = result[-MAX_PLAN_CHARS:]
         task["updated_at"] = _now()
         _save(ctx.cwd, task)
@@ -232,6 +304,31 @@ def reprendre(task_id: str, ctx: Any) -> int:
     if task.get("status") == "completed":
         ctx.note("Cette mission est déjà terminée.")
         return 0
+    if task.get("id") != identifiant or Path(str(task.get("project", ""))).resolve() != ctx.cwd.resolve():
+        ctx.note("Mission refusée : identifiant ou projet incohérent.")
+        return 1
+    steps = task.get("steps")
+    if not isinstance(steps, list) or not steps or len(steps) > MAX_STEPS:
+        ctx.note("Mission illisible : plan sauvegardé invalide.")
+        return 1
+    for step in steps:
+        if step.get("status") == "running":
+            if step.get("kind") in {"command", "edit", "create", "delegate"}:
+                step["status"] = "needs_review"
+                task["status"] = "paused"
+                task["updated_at"] = _now()
+                _save(ctx.cwd, task)
+                ctx.note(f"Étape interrompue à examiner manuellement : {step.get('title', step.get('id'))}. Elle n'a pas été relancée.")
+                return 1
+            step["status"] = "pending"
+        if step.get("status") == "completed" and step.get("kind") in {"edit", "create"}:
+            try:
+                if not _safe_target(ctx.cwd, step.get("target", "")).is_file():
+                    step["status"] = "pending"
+                    step["verification"] = "fichier cible manquant lors de la reprise"
+            except (ValueError, OSError):
+                ctx.note("Mission refusée : chemin sauvegardé invalide.")
+                return 1
     task["status"] = "running"
     for index, step in enumerate(task.get("steps", []), 1):
         if step.get("status") in {"completed", "skipped"}:
@@ -240,8 +337,17 @@ def reprendre(task_id: str, ctx: Any) -> int:
         step["status"] = "running"
         task["updated_at"] = _now()
         _save(ctx.cwd, task)
+        step["attempts"] = int(step.get("attempts", 0)) + 1
+        if step["attempts"] > 3:
+            step["status"] = "failed"
+            task["status"] = "paused"
+            _save(ctx.cwd, task)
+            ctx.note("Limite de trois tentatives atteinte pour cette étape.")
+            return 1
         success, result = _run_step(step, ctx)
+        success, proof = _verifier_etape(step, success, result, ctx.cwd)
         step["status"] = "completed" if success else "failed"
+        step["verification"] = proof
         step["result"] = result[-MAX_PLAN_CHARS:]
         task["updated_at"] = _now()
         _save(ctx.cwd, task)

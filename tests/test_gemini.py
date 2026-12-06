@@ -1,6 +1,12 @@
 import unittest
 
-from pathlib import Path\nimport tempfile\n\nfrom server.gemini import (\n    CORE_DOCUMENTS, _error_message, _history_contents,\n    charger_documents_fondamentaux, construire_instruction_systeme,\n)
+from pathlib import Path
+import tempfile
+
+from server.gemini import (
+    CORE_DOCUMENTS, _error_message, _history_contents,
+    charger_documents_fondamentaux, construire_instruction_systeme,
+)
 
 
 class GeminiErrorHandlingTests(unittest.TestCase):

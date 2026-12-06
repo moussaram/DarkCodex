@@ -24,17 +24,22 @@ def _now() -> str:
 
 
 def _safe_target(root: Path, value: str) -> Path:
-    candidate = (root / value).resolve()
     base = root.resolve()
+    lexical = base / value
+    try:
+        relative = lexical.relative_to(base)
+    except ValueError as exc:
+        raise ValueError("Le chemin demandé sort du dossier du projet.") from exc
+    current = base
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Les liens symboliques ne sont pas modifiés par le moteur de tâches.")
+    candidate = lexical.resolve()
     try:
         candidate.relative_to(base)
     except ValueError as exc:
         raise ValueError("Le chemin demandé sort du dossier du projet.") from exc
-    current = base
-    for part in candidate.relative_to(base).parts:
-        current = current / part
-        if current.is_symlink():
-            raise ValueError("Les liens symboliques ne sont pas modifiés par le moteur de tâches.")
     return candidate
 
 

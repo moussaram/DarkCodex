@@ -378,8 +378,8 @@ class Store:
             if not content.strip():
                 continue
             self.db.execute(
-                "insert into messages(session_id, role, content, created_at) values (?, ?, ?, ?)",
-                (session_id, role, content[:20000], self.now()),
+                "insert into messages(session_id, role, content, created_at, cloud_id, cloud_synced) values (?, ?, ?, ?, ?, 0)",
+                (session_id, role, content[:20000], self.now(), str(uuid.uuid4())),
             )
             count += 1
         self.db.commit()

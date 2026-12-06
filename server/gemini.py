@@ -229,7 +229,7 @@ def _compter_tokens(
             )
             return estimate
         raise GeminiError(_error_message(exc.code, detail)) from exc
-    except (TimeoutError, urllib.error.URLError):
+    except (TimeoutError, urllib.error.URLError, OSError):
         estimate = _estimer_tokens(system_instruction, contents)
         logger.warning("Gemini countTokens inaccessible, estimation locale=%s", estimate)
         return estimate

@@ -22,6 +22,7 @@ from . import (
     agent_debug,
     agent_engine,
     agent_subagents,
+    agent_skills,
     agent_fichiers,
     agent_git,
     agent_session,
@@ -1665,6 +1666,11 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if handle_agent_command(line, ctx):
             continue
         if line == "/help":
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ SKILLS ━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/skills list{C_END}              → afficher les compétences")
+            print(f"  {C_CYAN}/skills create [nom]{C_END}     → créer une compétence personnalisée")
+            print(f"  {C_CYAN}/skills show [nom]{C_END}       → lire une compétence")
+            print(f"  {C_CYAN}/skills use [nom] [mission]{C_END} → appliquer une compétence")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ SOUS-AGENTS ━━━━━━━━━━━━━━━━━━━{C_END}")
             print(f"  {C_CYAN}/agents list{C_END}              → afficher les spécialistes")
             print(f"  {C_CYAN}/agents run [role] [mission]{C_END} → consulter un spécialiste")
@@ -2129,6 +2135,36 @@ def generer_agents_md(ctx: Ctx) -> int:
 def handle_agent_command(line: str, ctx: Ctx) -> bool:
     """Route les commandes vers le bon agent. True si traité."""
     commande, reste = decouper(line)
+
+    # ── Compétences réutilisables ──
+    if commande == "/skills":
+        sous, arg = decouper(reste)
+        if sous in {"", "list"}:
+            skills = agent_skills.lister(ctx.cwd)
+            if not skills:
+                ctx.note("Aucune compétence. Crée-en une avec /skills create [nom].")
+            else:
+                for skill in skills:
+                    ctx.note(f"{skill['name']:<24} {skill['description']}")
+        elif sous == "create":
+            nom, _, description = arg.partition(" ")
+            if not nom:
+                ctx.note("Usage : /skills create [nom] [description]")
+            else:
+                try:
+                    path = agent_skills.creer(nom, ctx.cwd, description)
+                    ctx.note(f"Compétence créée : {path.relative_to(ctx.cwd)}")
+                except (ValueError, FileExistsError) as exc:
+                    ctx.note(str(exc))
+        elif sous == "show":
+            ok, content = agent_skills.lire(arg, ctx.cwd)
+            ctx.note(content if ok else content)
+        elif sous == "use":
+            nom, _, mission = arg.partition(" ")
+            agent_skills.utiliser(nom, mission, ctx)
+        else:
+            ctx.note("Usage : /skills list | create [nom] | show [nom] | use [nom] [mission]")
+        return True
 
     # ── Sous-agents spécialisés ──
     if commande == "/agents":

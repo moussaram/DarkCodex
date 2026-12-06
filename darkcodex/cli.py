@@ -168,7 +168,9 @@ class Store:
         for table, column, definition in (
             ("messages", "meta_json", "text not null default ''"),
             ("messages", "cloud_id", "text"),
+            ("messages", "cloud_synced", "integer not null default 0"),
             ("memories", "cloud_id", "text"),
+            ("memories", "cloud_synced", "integer not null default 0"),
             ("memories", "updated_at", "text"),
         ):
             try:
@@ -194,7 +196,7 @@ class Store:
 
     def add_memory(self, key: str, value: str, tags: str = "") -> None:
         self.db.execute(
-            "insert into memories(key, value, tags, created_at, cloud_id, updated_at) values (?, ?, ?, ?, ?, ?)",
+            "insert into memories(key, value, tags, created_at, cloud_id, updated_at, cloud_synced) values (?, ?, ?, ?, ?, ?, 0)",
             (key, value, tags, self.now(), str(uuid.uuid4()), self.now()),
         )
         self.db.commit()
@@ -215,13 +217,13 @@ class Store:
         return list(self.db.execute(
             """select m.id, m.role, m.content, m.created_at, m.cloud_id
                from messages m join sessions s on s.id=m.session_id
-               where s.cwd=? and (m.cloud_id is null or m.cloud_id='')
+               where s.cwd=? and m.cloud_synced=0
                order by m.id asc limit ?""", (str(cwd), limit)
         ).fetchall())
 
     def mark_cloud_messages(self, ids: list[int], cloud_ids: list[str]) -> None:
         for local_id, cloud_id in zip(ids, cloud_ids):
-            self.db.execute("update messages set cloud_id=? where id=?", (cloud_id, local_id))
+            self.db.execute("update messages set cloud_id=?, cloud_synced=1 where id=?", (cloud_id, local_id))
         self.db.commit()
 
     def merge_cloud_messages(self, session_id: int, rows: list[dict]) -> int:
@@ -234,7 +236,7 @@ class Store:
             if exists:
                 continue
             self.db.execute(
-                "insert into messages(session_id, role, content, meta_json, created_at, cloud_id) values (?, ?, ?, ?, ?, ?)",
+                "insert into messages(session_id, role, content, meta_json, created_at, cloud_id, cloud_synced) values (?, ?, ?, ?, ?, ?, 1)",
                 (session_id, str(row.get("role") or "assistant"), str(row.get("content") or ""),
                  json.dumps(row.get("metadata") or {}, ensure_ascii=False),
                  str(row.get("created_at") or self.now()), cloud_id),
@@ -254,13 +256,24 @@ class Store:
             if exists:
                 continue
             self.db.execute(
-                "insert into memories(key, value, tags, created_at, cloud_id, updated_at) values (?, ?, ?, ?, ?, ?)",
+                "insert into memories(key, value, tags, created_at, cloud_id, updated_at, cloud_synced) values (?, ?, ?, ?, ?, ?, 1)",
                 (str(row.get("category") or "general"), content, "cloud",
                  str(row.get("created_at") or self.now()), cloud_id, str(row.get("updated_at") or self.now())),
             )
             count += 1
         self.db.commit()
         return count
+
+    def pending_cloud_memories(self, limit: int = 30) -> list[sqlite3.Row]:
+        return list(self.db.execute(
+            "select id, key, value, created_at, updated_at, cloud_id from memories where cloud_synced=0 order by id asc limit ?",
+            (limit,),
+        ).fetchall())
+
+    def mark_cloud_memories(self, ids: list[int]) -> None:
+        if ids:
+            self.db.executemany("update memories set cloud_synced=1 where id=?", [(i,) for i in ids])
+            self.db.commit()
 
     def sync_cursor(self) -> str:
         row = self.db.execute("select value from cloud_sync_state where key='last_pull'").fetchone()
@@ -298,7 +311,7 @@ class Store:
 
     def add_message(self, session_id: int, role: str, content: str, meta_json: str = "") -> None:
         self.db.execute(
-            "insert into messages(session_id, role, content, meta_json, created_at, cloud_id) values (?, ?, ?, ?, ?, ?)",
+            "insert into messages(session_id, role, content, meta_json, created_at, cloud_id, cloud_synced) values (?, ?, ?, ?, ?, ?, 0)",
             (session_id, role, content, meta_json, self.now(), str(uuid.uuid4())),
         )
         self.db.commit()

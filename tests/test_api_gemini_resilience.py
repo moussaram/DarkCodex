@@ -31,14 +31,21 @@ class FakeResponse:
 class ApiClientTests(unittest.TestCase):
     def test_api_call_sends_json_accept_and_identifiable_user_agent(self):
         response = FakeResponse(b'{"ok":true}')
+        class FakeOpener:
+            def open(self, request, timeout=0):
+                self.request = request
+                return response
+
+        opener = FakeOpener()
         with mock.patch.object(cli, "API_BASE", "https://api.example.test"), mock.patch(
-            "urllib.request.urlopen", return_value=response
-        ) as open_url:
+            "urllib.request.build_opener", return_value=opener
+        ) as build_opener:
             status, data = cli.api_call("/chat", method="POST", payload={"message": "salut"}, token="dkx_test")
 
         self.assertEqual(status, 200)
         self.assertTrue(data["ok"])
-        request = open_url.call_args.args[0]
+        request = opener.request
+        self.assertEqual(build_opener.call_args.args[0].proxies, {})
         self.assertEqual(request.get_header("Accept"), "application/json")
         self.assertIn("DarkCodex/", request.get_header("User-agent"))
         self.assertEqual(request.get_header("Authorization"), "Bearer dkx_test")

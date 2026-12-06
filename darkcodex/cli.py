@@ -739,7 +739,18 @@ def api_call(
             return {"detail": f"Réponse non JSON du serveur DarkCodex (HTTP {status}); contenu masqué."}
 
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        # Android/Termux peut définir HTTP(S)_PROXY automatiquement. Certains proxys
+        # répondent 403 HTML avant que la requête n'atteigne Render. Par défaut,
+        # l'API publique est contactée directement ; le proxy système reste opt-in.
+        use_system_proxy = str(os.environ.get("DARKCODEX_USE_SYSTEM_PROXY", "")).strip().lower() in {
+            "1", "true", "yes", "on", "oui"
+        }
+        if use_system_proxy:
+            response_context = urllib.request.urlopen(request, timeout=timeout)
+        else:
+            direct_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            response_context = direct_opener.open(request, timeout=timeout)
+        with response_context as response:
             body = response.read().decode("utf-8", errors="replace")
             content_type = str(response.headers.get("Content-Type", ""))
             return response.status, parse_api_body(body, response.status, content_type)

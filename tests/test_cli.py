@@ -63,6 +63,58 @@ class ApiProviderTests(unittest.TestCase):
         self.assertTrue(request.headers["X-goog-api-key"])
 
 
+class ApiTransportTests(unittest.TestCase):
+    def test_server_api_bypasses_implicit_system_proxy_by_default(self):
+        class FakeResponse:
+            status = 200
+            headers = {"Content-Type": "application/json"}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return b'{"ok": true}'
+
+        class FakeOpener:
+            def open(self, request, timeout=0):
+                self.request = request
+                self.timeout = timeout
+                return FakeResponse()
+
+        opener = FakeOpener()
+        with mock.patch.dict(os.environ, {"DARKCODEX_USE_SYSTEM_PROXY": ""}):
+            with mock.patch("urllib.request.build_opener", return_value=opener) as build:
+                status, data = cli.api_call("/health", timeout=12)
+
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(opener.timeout, 12)
+        self.assertEqual(opener.request.full_url, f"{cli.API_BASE}/health")
+        handler = build.call_args.args[0]
+        self.assertEqual(handler.proxies, {})
+
+    def test_system_proxy_requires_explicit_opt_in(self):
+        class FakeResponse:
+            status = 200
+            headers = {"Content-Type": "application/json"}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return b'{"ok": true}'
+
+        with mock.patch.dict(os.environ, {"DARKCODEX_USE_SYSTEM_PROXY": "1"}):
+            with mock.patch("urllib.request.urlopen", return_value=FakeResponse()) as urlopen:
+                with mock.patch("urllib.request.build_opener") as build:
+                    status, data = cli.api_call("/health")
+
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        urlopen.assert_called_once()
+        build.assert_not_called()
+
+
 class ConnexionRequiseTests(unittest.TestCase):
     """Problème 4 : sans connexion, plus aucun appel local à un fournisseur."""
 

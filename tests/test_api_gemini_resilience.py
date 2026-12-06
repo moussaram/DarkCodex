@@ -51,6 +51,32 @@ class ApiClientTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer dkx_test")
         self.assertEqual(json.loads(request.data.decode("utf-8")), {"message": "salut"})
 
+    def test_api_call_reports_html_403_edge_headers_without_exposing_body(self):
+        headers = Message()
+        headers["Content-Type"] = "text/html"
+        headers["Server"] = "edge-proxy"
+        error = HTTPError(
+            "https://api.example.test/chat",
+            403,
+            "Blocked",
+            headers,
+            io.BytesIO(b"<html><title>Blocked</title><body>private edge details</body></html>"),
+        )
+
+        class FakeOpener:
+            def open(self, request, timeout=0):
+                raise error
+
+        with mock.patch.object(cli, "API_BASE", "https://api.example.test"), mock.patch(
+            "urllib.request.build_opener", return_value=FakeOpener()
+        ):
+            status, data = cli.api_call("/chat", method="POST", payload={"message": "salut"})
+
+        self.assertEqual(status, 403)
+        self.assertIn("edge-proxy", data["detail"])
+        self.assertIn("URL appelée: https://api.example.test", data["detail"])
+        self.assertNotIn("private edge details", data["detail"])
+
 
 class GeminiTokenTests(unittest.TestCase):
     def test_count_tokens_uses_local_estimate_when_proxy_returns_html_403(self):

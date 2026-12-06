@@ -176,7 +176,15 @@ def _compter_tokens(
         "https://generativelanguage.googleapis.com/v1beta/models/"
         f"{urllib.parse.quote(selected_model, safe='')}:countTokens"
     )
-    body = {"systemInstruction": system_instruction, "contents": contents}
+    # CountTokensRequest accepte le GenerateContentRequest enveloppé.
+    # Le champ model est requis à l'intérieur de cette enveloppe par l'API Gemini.
+    body = {
+        "generateContentRequest": {
+            "model": f"models/{selected_model}",
+            "systemInstruction": system_instruction,
+            "contents": contents,
+        }
+    }
     request = urllib.request.Request(
         endpoint,
         data=json.dumps(body, ensure_ascii=False).encode("utf-8"),

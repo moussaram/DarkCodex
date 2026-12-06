@@ -94,3 +94,14 @@ Commandes :
 - `/mcp call [serveur] [outil] [JSON]` : appeler un outil après confirmation explicite.
 
 Le client utilise le transport stdio MCP, initialise la session, découvre les outils et limite l'attente à 30 secondes. Les outils distants ne sont jamais appelés automatiquement sans commande explicite.
+
+
+## Orchestration fiable et reprise
+
+Le plan est validé avant toute exécution : types d'étapes connus, rôles de délégation autorisés, dépendances limitées aux étapes précédentes et absence de modifications concurrentes de la même cible. Une confirmation explicite du plan est demandée avant le premier effet de bord.
+
+Une étape `delegate` peut confier une mission à l'un des rôles spécialisés (`architect`, `developer`, `tester`, `debugger`, `reviewer`, `documenter`). Le moteur ne la marque terminée que si le rapport du sous-agent existe réellement dans `.darkcodex/agents/` et n'est pas vide.
+
+Chaque étape terminée doit fournir une preuve adaptée : sortie d'analyse non vide, code de commande égal à zéro, fichier cible présent ou rapport de délégation présent. Le statut et la preuve de vérification sont enregistrés dans le fichier de mission.
+
+Lors d'une reprise, le moteur vérifie l'identifiant et le chemin du projet. Une étape laissée à l'état `running` après un arrêt brutal n'est pas relancée aveuglément si elle pouvait avoir produit un effet de bord : elle passe à `needs_review` et requiert un examen manuel. Les fichiers attendus des étapes déjà terminées sont également revérifiés. Les tentatives sont bornées.

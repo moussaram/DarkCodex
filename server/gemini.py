@@ -119,15 +119,34 @@ def _retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
 
 
 def _error_message(status: int, detail: str) -> str:
+    is_html = bool(re.search(r"(?is)<!doctype\s+html|<html(?:\s|>)|<title>", detail[:2000]))
     try:
         parsed = json.loads(detail)
-        message = str((parsed.get("error") or {}).get("message") or "")
+        error = parsed.get("error") or {}
+        message = str(error.get("message") or "")
+        status_name = str(error.get("status") or "")
     except (json.JSONDecodeError, AttributeError, TypeError):
         message = ""
+        status_name = ""
+    if status == 403 and is_html:
+        return (
+            "Google Gemini a refusé l'appel de génération (HTTP 403) avec une page HTML, "
+            "pas une erreur API JSON. Vérifiez l'état du projet et de la clé dans Google AI Studio "
+            "(accès API, restrictions, vérification du compte et facturation si requise). "
+            "Si le même appel fonctionne depuis AI Studio mais échoue depuis Render, "
+            "cela peut indiquer une restriction liée au projet ou à l'origine réseau. "
+            "La page HTML brute et les secrets sont masqués."
+        )
+    if status == 403 and ("denied access" in message.lower() or status_name == "PERMISSION_DENIED"):
+        return (
+            "Google refuse l'accès Gemini pour ce projet (HTTP 403 PERMISSION_DENIED). "
+            "Vérifiez les alertes du projet dans Google Cloud Console et l'éligibilité "
+            "Gemini dans AI Studio. Une clé valide ne garantit pas le droit de génération."
+        )
     safe = {
         400: "Requête Gemini invalide. Vérifiez le modèle et le format du contexte.",
         401: "Clé Gemini refusée (HTTP 401). Vérifiez GEMINI_API_KEY dans Render.",
-        403: "Accès Gemini refusé. Vérifiez l'activation de l'API et les restrictions de la clé.",
+        403: "Accès Gemini refusé (HTTP 403). Vérifiez l'accès du projet, les restrictions de clé et l'éligibilité à la génération.",
         404: "Modèle Gemini introuvable ou indisponible pour cette clé.",
         429: "Quota ou limite de débit Gemini atteint. Réessayez plus tard ou vérifiez les quotas.",
         500: "Erreur interne temporaire de Gemini.",
@@ -172,6 +191,7 @@ def appeler_gemini(
         headers={
             "Content-Type": "application/json; charset=utf-8",
             "Accept": "application/json",
+            "User-Agent": "DarkCodex/2.x Gemini-REST",
             "x-goog-api-key": key,
         },
         method="POST",

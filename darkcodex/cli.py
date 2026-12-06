@@ -833,7 +833,7 @@ def api_call(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(f"{API_BASE}{path}", data=data, headers=headers, method=method)
-    def parse_api_body(raw: str, status: int, content_type: str = "") -> dict:
+    def parse_api_body(raw: str, status: int, content_type: str = "", response_headers: Any = None) -> dict:
         raw = raw.lstrip("\ufeff").strip()
         if not raw:
             return {}
@@ -846,12 +846,24 @@ def api_call(
             title_text = re.sub(r"<[^>]+>", " ", title.group(1)).strip() if title else ""
             title_text = re.sub(r"\s+", " ", title_text)[:120]
             suffix = f" ({title_text})" if title_text else ""
+            # Les en-têtes permettent de distinguer un refus du proxy/edge d'un
+            # refus JSON émis par FastAPI, sans exposer le corps HTML potentiellement sensible.
+            headers = response_headers or {}
+            server = str(headers.get("Server", "") or "").strip()[:80]
+            via = str(headers.get("Via", "") or "").strip()[:100]
+            request_id = str(
+                headers.get("X-Request-Id") or headers.get("CF-Ray") or headers.get("X-Render-Origin-Server", "") or ""
+            ).strip()[:100]
+            origin = f" Serveur HTTP: {server}." if server else ""
+            proxy = f" Intermédiaire: {via}." if via else ""
+            trace = f" Identifiant: {request_id}." if request_id else ""
             return {
                 "detail": (
-                    f"Le serveur DarkCodex a renvoyé une page HTML au lieu du JSON attendu "
-                    f"(HTTP {status}){suffix}. Cela indique généralement un blocage du proxy, "
-                    "une page d'erreur de l'hébergeur ou une mauvaise URL API. "
-                    "Le contenu HTML a été masqué."
+                    f"DarkCodex a reçu une réponse HTML au lieu du JSON attendu "
+                    f"(HTTP {status}){suffix}.{origin}{proxy}{trace} "
+                    f"URL appelée: {API_BASE}. Le refus semble provenir de l'hébergement, "
+                    "d'un proxy réseau ou d'une protection en amont de l'API. "
+                    "Le corps HTML est volontairement masqué."
                 )
             }
         try:
@@ -875,11 +887,11 @@ def api_call(
         with response_context as response:
             body = response.read().decode("utf-8", errors="replace")
             content_type = str(response.headers.get("Content-Type", ""))
-            return response.status, parse_api_body(body, response.status, content_type)
+            return response.status, parse_api_body(body, response.status, content_type, response.headers)
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
         content_type = str(exc.headers.get("Content-Type", "")) if exc.headers else ""
-        return exc.code, parse_api_body(raw, exc.code, content_type)
+        return exc.code, parse_api_body(raw, exc.code, content_type, exc.headers)
     except urllib.error.URLError as exc:
         return 0, {"detail": f"Serveur injoignable ({exc.reason}). Vérifie ta connexion internet."}
     except TimeoutError:

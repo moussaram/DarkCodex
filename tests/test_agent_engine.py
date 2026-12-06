@@ -90,5 +90,81 @@ class AgentEngineTests(unittest.TestCase):
             self.assertEqual(agent_engine.lister(root)[0]["status"], "paused")
 
 
+
+    def test_extract_plan_accepte_delegation_et_dependances(self):
+        plan = agent_engine.extract_plan(json.dumps({
+            "steps": [
+                {"kind": "analysis", "instruction": "inspecter"},
+                {"kind": "delegate", "role": "tester", "depends_on": [1], "instruction": "préparer les tests"},
+            ]
+        }))
+        self.assertEqual(plan["steps"][1]["role"], "tester")
+        self.assertEqual(plan["steps"][1]["depends_on"], ["step-1"])
+
+    def test_extract_plan_refuse_dependance_future(self):
+        with self.assertRaises(ValueError):
+            agent_engine.extract_plan(json.dumps({
+                "steps": [
+                    {"kind": "analysis", "instruction": "inspecter", "depends_on": [2]},
+                    {"kind": "analysis", "instruction": "valider"},
+                ]
+            }))
+
+    def test_extract_plan_refuse_cibles_modifiees_plusieurs_fois(self):
+        with self.assertRaises(ValueError):
+            agent_engine.extract_plan(json.dumps({
+                "steps": [
+                    {"kind": "edit", "target": "src/a.py", "instruction": "modifier"},
+                    {"kind": "edit", "target": "src/a.py", "instruction": "modifier encore"},
+                ]
+            }))
+
+    def test_verification_exige_une_preuve(self):
+        root = Path(".").resolve()
+        analysis = {"kind": "analysis"}
+        self.assertEqual(agent_engine._verifier_etape(analysis, True, "", root)[0], False)
+        command = {"kind": "command"}
+        self.assertEqual(agent_engine._verifier_etape(command, True, "Commande terminée avec le code 0", root)[0], True)
+
+    def test_verification_fichier_reellement_present(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "done.txt").write_text("ok", encoding="utf-8")
+            step = {"kind": "create", "target": "done.txt"}
+            self.assertTrue(agent_engine._verifier_etape(step, True, "écrit", root)[0])
+            (root / "done.txt").unlink()
+            self.assertFalse(agent_engine._verifier_etape(step, True, "écrit", root)[0])
+
+    def test_reprise_ne_relance_pas_une_commande_interrompue(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            task_id = "abc123abc123"
+            folder = root / ".darkcodex" / "tasks"
+            folder.mkdir(parents=True)
+            task = {
+                "id": task_id,
+                "project": str(root),
+                "status": "running",
+                "steps": [{
+                    "id": "step-1", "kind": "command", "target": "python -V",
+                    "instruction": "version", "title": "Commande", "status": "running",
+                    "attempts": 0, "result": "",
+                }],
+            }
+            path = folder / f"{task_id}.json"
+            path.write_text(json.dumps(task), encoding="utf-8")
+
+            class Ctx:
+                cwd = root
+                def note(self, message):
+                    pass
+
+            self.assertEqual(agent_engine.reprendre(task_id, Ctx()), 1)
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["steps"][0]["status"], "needs_review")
+            self.assertEqual(agent_engine.reprendre(task_id, Ctx()), 1)
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["steps"][0]["status"], "needs_review")
+
 if __name__ == "__main__":
     unittest.main()

@@ -115,7 +115,7 @@ def _donnees(body: Any) -> Any:
     return body
 
 
-def _appel(methode: str, chemin: str, payload: dict[str, Any] | None = None) -> Any:
+def _appel(\n    methode: str,\n    chemin: str,\n    payload: dict[str, Any] | None = None,\n    params: dict[str, Any] | None = None,\n) -> Any:
     method = methode.upper()
     if not chemin.startswith("/") or ".." in chemin.split("/"):
         raise SasPayError("Chemin API SasPay invalide.")
@@ -133,6 +133,7 @@ def _appel(methode: str, chemin: str, payload: dict[str, Any] | None = None) -> 
                 url,
                 headers=_headers(),
                 json=payload,
+                params=params,
                 timeout=(CONNECT_TIMEOUT_SECONDS, READ_TIMEOUT_SECONDS),
             )
         except requests.RequestException as exc:
@@ -165,6 +166,35 @@ def _appel(methode: str, chemin: str, payload: dict[str, Any] | None = None) -> 
             raise SasPayError("SasPay a renvoyé une réponse non JSON.")
         return _donnees(body)
     raise SasPayError(f"SasPay temporairement indisponible : {last_error}.")
+
+
+def lister_transactions(*, status: str = "", search: str = "", page_size: int = 50, cursor: str = "") -> dict[str, Any]:
+    """Historique marchand SasPay, paginé par curseur."""
+    params: dict[str, Any] = {"page_size": max(1, min(int(page_size), 200))}
+    if status:
+        valeur = status.upper()
+        if valeur not in {"PENDING", "SUCCESS", "FAILED", "CANCELLED"}:
+            raise SasPayError("Filtre de statut invalide.")
+        params["status"] = valeur
+    if search:
+        params["search"] = str(search)[:120]
+    if cursor:
+        params["cursor"] = str(cursor)[:2000]
+    result = _appel("GET", "/transactions/", params=params)
+    return result if isinstance(result, dict) else {"results": result if isinstance(result, list) else []}
+
+
+def lister_soldes() -> dict[str, Any]:
+    result = _appel("GET", "/merchant-balances/", params={"page_size": 100})
+    return result if isinstance(result, dict) else {"results": result if isinstance(result, list) else []}
+
+
+def mes_tarifs() -> Any:
+    return _appel("GET", "/pricing/my-rates/")
+
+
+def lister_pays() -> Any:
+    return _appel("GET", "/countries/")
 
 
 def _montant_decimal(montant: int | Decimal | str) -> str:

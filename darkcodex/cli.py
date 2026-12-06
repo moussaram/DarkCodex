@@ -1351,6 +1351,8 @@ def formater_reponse(texte: str, largeur: int | None = None) -> str:
             if resultat and resultat[-1] != "":
                 resultat.append("")
         else:
+            if paragraphe and re.match(r"^\\s*(?:[-*+]\\s+|\\d+[.)]\\s+|#{1,6}\\s+)", ligne):
+                vider_paragraphe()
             paragraphe.append(ligne)
 
     vider_paragraphe()

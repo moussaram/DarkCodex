@@ -913,8 +913,35 @@ def api_call_session(
     return api_call(path, method=method, payload=payload, token=session.get("token"), timeout=timeout)
 
 
+def import_legacy_memory(store: Store) -> None:
+    """Importe une seule fois les souvenirs de l'ancien fichier JSON vers SQLite."""
+    marker = store.db.execute(
+        "select value from cloud_sync_state where key='legacy_memory_imported'"
+    ).fetchone()
+    if marker:
+        return
+    try:
+        legacy = memory.load_memory()
+    except (OSError, ValueError, TypeError):
+        legacy = {}
+    contexte = str(legacy.get("contexte_projet") or "").strip() if isinstance(legacy, dict) else ""
+    if contexte and not store.search_memories(contexte[:120], limit=1):
+        store.add_memory("contexte_projet", contexte[:10_000], "legacy important")
+    facts = legacy.get("faits_importants", []) if isinstance(legacy, dict) else []
+    if isinstance(facts, list):
+        for fact in facts[-120:]:
+            value = str(fact).strip()
+            if value and not store.search_memories(value[:120], limit=1):
+                store.add_memory("fact", value[:10_000], "legacy important")
+    store.db.execute(
+        "insert into cloud_sync_state(key,value) values('legacy_memory_imported','1') on conflict(key) do update set value='1'"
+    )
+    store.db.commit()
+
+
 def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -> tuple[bool, str]:
     """Synchronise les échanges locaux et récupère les souvenirs du compte connecté."""
+    import_legacy_memory(store)
     # Pull d'abord pour qu'un nouvel appareil puisse adopter l'identifiant
     # cloud déjà existant au lieu de créer une conversation parallèle.
     cursor = store.sync_cursor()

@@ -1391,7 +1391,7 @@ def formater_reponse(texte: str, largeur: int | None = None) -> str:
             if resultat and resultat[-1] != "":
                 resultat.append("")
         else:
-            if paragraphe and re.match(r"^\\s*(?:[-*+]\\s+|\\d+[.)]\\s+|#{1,6}\\s+)", ligne):
+            if paragraphe and re.match(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)", ligne):
                 vider_paragraphe()
             paragraphe.append(ligne)
 
@@ -1406,7 +1406,7 @@ def print_reponse(texte: str) -> None:
     print(formater_reponse(texte, max(24, terminal_columns() - 2)))
 
 
-def type_writer(text: str, prefix: str = "", delay: float = 0.0) -> None:
+def type_writer(text: str, prefix: str = "", delay: float = 0.001) -> None:
     """Affiche une réponse reformatée à la largeur de l'écran."""
     contenu = formater_reponse(text, max(24, terminal_columns() - 4))
     for line in contenu.splitlines() or [""]:

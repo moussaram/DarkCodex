@@ -18,7 +18,7 @@ MAX_OBSERVATIONS = 5000
 
 
 def _tokens(value: str) -> set[str]:
-    return {part.lower() for part in re.findall(r"[\\w+#.-]{3,}", value, flags=re.UNICODE)}
+    return {part.lower() for part in re.findall(r"[\w+#.-]{3,}", value, flags=re.UNICODE)}
 
 
 def _strategy_key(item: dict[str, Any]) -> str:
@@ -74,8 +74,11 @@ def report(project: Path, query: str = "") -> dict[str, Any]:
     strategies.sort(key=lambda item: (item["recommended"], item["confidence_score"], item["attempts"]), reverse=True)
 
     errors: dict[str, set[str]] = defaultdict(set)
+    query_tokens = _tokens(query)
     for item in mission_memory.recent(project, 100):
         if item["category"] != "error" or item["outcome"] != "observed":
+            continue
+        if query_tokens and not (query_tokens & _tokens(item["title"] + " " + item["content"])):
             continue
         normalized = " ".join(sorted(_tokens(item["title"])))
         if normalized:

@@ -23,6 +23,7 @@ from . import (
     agent_engine,
     agent_subagents,
     agent_skills,
+    agent_processes,
     agent_fichiers,
     agent_git,
     agent_session,
@@ -1666,6 +1667,11 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if handle_agent_command(line, ctx):
             continue
         if line == "/help":
+            print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ PROCESSUS ━━━━━━━━━━━━━━━━━━━━━{C_END}")
+            print(f"  {C_CYAN}/process start [commande]{C_END} → lancer en arrière-plan")
+            print(f"  {C_CYAN}/process list{C_END}            → afficher les processus")
+            print(f"  {C_CYAN}/process stop [id]{C_END}      → arrêter un processus")
+            print(f"  {C_CYAN}/process logs [id]{C_END}      → lire son journal")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ SKILLS ━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")
             print(f"  {C_CYAN}/skills list{C_END}              → afficher les compétences")
             print(f"  {C_CYAN}/skills create [nom]{C_END}     → créer une compétence personnalisée")
@@ -2135,6 +2141,27 @@ def generer_agents_md(ctx: Ctx) -> int:
 def handle_agent_command(line: str, ctx: Ctx) -> bool:
     """Route les commandes vers le bon agent. True si traité."""
     commande, reste = decouper(line)
+
+    # ── Processus en arrière-plan ──
+    if commande == "/process":
+        sous, arg = decouper(reste)
+        if sous == "start":
+            agent_processes.demarrer(arg, ctx)
+        elif sous == "list" or not sous:
+            processus = agent_processes.lister(ctx.cwd)
+            if not processus:
+                ctx.note("Aucun processus enregistré.")
+            else:
+                for item in processus:
+                    etat = "ACTIF" if item.get("running") else "arrêté"
+                    ctx.note(f"{item.get('id')} | PID {item.get('pid')} | {etat} | {item.get('command')}")
+        elif sous == "stop":
+            agent_processes.arreter(arg, ctx)
+        elif sous == "logs":
+            agent_processes.afficher_logs(arg, ctx)
+        else:
+            ctx.note("Usage : /process start [commande] | list | stop [id] | logs [id]")
+        return True
 
     # ── Compétences réutilisables ──
     if commande == "/skills":

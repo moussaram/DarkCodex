@@ -296,10 +296,10 @@ def executer(demande: str, ctx: Any) -> int:
         _save(ctx.cwd, task)
         if step.get("kind") == "delegate":
             mission_memory.record_event(ctx.cwd, "delegation", "completed" if success else "failed", "Sous-agent " + str(step.get("role") or "inconnu") + " : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
-        if success:
+        if success and step.get("kind") != "analysis":
             mission_memory.record_event(ctx.cwd, "solution", "validated", "Étape validée : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
             mission_memory.resolve_step_errors(ctx.cwd, task["id"], step.get("id", ""), "La reprise de cette étape a réussi.", proof)
-        else:
+        elif not success:
             mission_memory.record_event(ctx.cwd, "error", "observed", "Échec : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
         ctx.note(result)
         if not success:
@@ -383,10 +383,10 @@ def reprendre(task_id: str, ctx: Any) -> int:
         _save(ctx.cwd, task)
         if step.get("kind") == "delegate":
             mission_memory.record_event(ctx.cwd, "delegation", "completed" if success else "failed", "Sous-agent " + str(step.get("role") or "inconnu") + " : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
-        if success:
+        if success and step.get("kind") != "analysis":
             mission_memory.record_event(ctx.cwd, "solution", "validated", "Étape validée : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
             mission_memory.resolve_step_errors(ctx.cwd, task["id"], step.get("id", ""), "La reprise de cette étape a réussi.", proof)
-        else:
+        elif not success:
             mission_memory.record_event(ctx.cwd, "error", "observed", "Échec : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
         ctx.note(result)
         if not success:

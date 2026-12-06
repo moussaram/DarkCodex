@@ -1712,6 +1712,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
             print(f"  {C_CYAN}/git commit [message]{C_END}     → commiter les changements")
             print(f"  {C_CYAN}/git push{C_END}                  → pousser vers GitHub")
             print(f"  {C_CYAN}/git pull | /git branch [nom]{C_END}")
+            print(f"  {C_CYAN}/git worktree list|add|remove{C_END} → gérer les worktrees isolés")
             print(f"  {C_CYAN}/git explain [hash]{C_END}       → expliquer un commit")
             print(f"  {C_CYAN}/git resume{C_END}                → résumer les changements")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ TESTS ━━━━━━━━━━━━━━━━━━━━━━━━{C_END}")

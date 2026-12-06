@@ -966,6 +966,10 @@ def sync_cloud_memory(session: dict, cwd: Path, store: Store, session_id: int) -
             store.adopt_cloud_conversation(cloud_id, cwd)
             conversation_id = cloud_id
     # Ne fusionne que les messages de cette conversation cloud.
+    relevant_messages = [
+        row for row in messages
+        if str(row.get("conversation_id") or "") == conversation_id
+    ]
     store.merge_cloud_messages(session_id, relevant_messages)
     store.merge_cloud_memories(memories)
 

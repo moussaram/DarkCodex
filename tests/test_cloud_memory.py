@@ -90,6 +90,32 @@ class CloudMemoryTests(unittest.TestCase):
             self.assertEqual(len(store.recent_messages(Path(tmp), limit=10)), 1)
             store.close()
 
+    def test_sync_cloud_memory_merges_only_current_conversation_messages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            store = cli.Store(cwd / "darkcodex.sqlite")
+            session_id = store.new_session(cwd, "darkcodex")
+            conversation_id = str(uuid.uuid4())
+            other_conversation_id = str(uuid.uuid4())
+            pull_data = {"data": {
+                "conversations": [{"id": conversation_id, "updated_at": "2026-12-07T10:00:00Z"}],
+                "messages": [
+                    {"id": MESSAGE_ID, "conversation_id": conversation_id, "role": "assistant",
+                     "content": "Message de cette conversation", "created_at": "2026-12-07T10:00:00Z"},
+                    {"id": str(uuid.uuid4()), "conversation_id": other_conversation_id, "role": "user",
+                     "content": "Message d'une autre conversation", "created_at": "2026-12-07T10:01:00Z"},
+                ],
+                "memories": [],
+            }}
+            with mock.patch.object(cli, "import_legacy_memory"), \
+                 mock.patch.object(cli, "api_call_session", return_value=(200, pull_data)):
+                ok, message = cli.sync_cloud_memory({"token": "dkx_test"}, cwd, store, session_id)
+            self.assertTrue(ok, message)
+            rows = store.recent_messages(cwd, limit=10)
+            self.assertEqual([row["content"] for row in rows],
+                             ["Message de cette conversation"])
+            store.close()
+
     def test_cli_sends_local_history_to_chat_api(self):
         history = [{"role": "user", "content": "Nous créons un scraper."},
                    {"role": "assistant", "content": "Le fichier sera scraper.py."}]

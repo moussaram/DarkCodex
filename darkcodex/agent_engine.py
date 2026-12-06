@@ -183,14 +183,6 @@ def executer(demande: str, ctx: Any) -> int:
     ctx.note(f"Étapes prévues : {len(task['steps'])}")
     for index, step in enumerate(task["steps"], 1):
         ctx.note(f"\n[{index}/{len(task['steps'])}] {step['title']} ({step['kind']})")
-        if step["kind"] in {"command", "edit", "create"}:
-            if not ctx.confirm_command(f"Exécuter l'étape « {step['title']} » ?"):
-                step["status"] = "skipped"
-                step["result"] = "Annulée par l'utilisateur."
-                task["updated_at"] = _now()
-                _save(ctx.cwd, task)
-                ctx.note("Étape ignorée.")
-                continue
         step["status"] = "running"
         task["updated_at"] = _now()
         _save(ctx.cwd, task)
@@ -233,13 +225,6 @@ def reprendre(task_id: str, ctx: Any) -> int:
         if step.get("status") in {"completed", "skipped"}:
             continue
         ctx.note(f"\n[Reprise {index}/{len(task['steps'])}] {step.get('title', 'Étape')}")
-        if step.get("kind") in {"command", "edit", "create"}:
-            if not ctx.confirm_command(f"Reprendre l'étape « {step.get('title')} » ?"):
-                step["status"] = "skipped"
-                step["result"] = "Ignorée lors de la reprise."
-                task["updated_at"] = _now()
-                _save(ctx.cwd, task)
-                continue
         step["status"] = "running"
         task["updated_at"] = _now()
         _save(ctx.cwd, task)

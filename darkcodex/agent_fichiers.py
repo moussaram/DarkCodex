@@ -2,6 +2,7 @@ import difflib
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 from . import historique
@@ -20,6 +21,13 @@ TEXT_EXTENSIONS = {
     ".sh": "Shell",
     ".ps1": "PowerShell",
     ".sql": "SQL",
+    ".php": "PHP", ".java": "Java", ".kt": "Kotlin", ".kts": "Kotlin",
+    ".go": "Go", ".rs": "Rust", ".rb": "Ruby", ".swift": "Swift",
+    ".c": "C", ".h": "C/C++", ".cpp": "C++", ".cs": "C#",
+    ".xml": "XML", ".yaml": "YAML", ".yml": "YAML", ".toml": "TOML",
+    ".ini": "INI", ".cfg": "Configuration", ".conf": "Configuration",
+    ".csv": "CSV", ".tsv": "TSV", ".txt": "Texte", ".vue": "Vue",
+    ".svelte": "Svelte", ".dart": "Dart", ".sql": "SQL",
 }
 
 
@@ -124,8 +132,22 @@ def strip_code_fence(text: str) -> str:
 
 
 def write_generated_file(path: Path, content: str) -> None:
+    """Écriture atomique : un arrêt du processus ne laisse pas un fichier tronqué."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(strip_code_fence(content), encoding="utf-8")
+    data = strip_code_fence(content)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
 
 
 # ── Analyse de projet (Partie 2) ────────────────────────────────
@@ -391,6 +413,18 @@ def appliquer_fichier(cible: Path, contenu: str, ctx, action: str = "modificatio
     """Sauvegarde, écrit, affiche le diff coloré. False si refusé ou inchangé."""
     nettoye = strip_code_fence(contenu)
     ancien = ""
+    racine = Path(getattr(ctx, "cwd", None) or cible.parent).resolve()
+    cible = Path(cible).resolve()
+    try:
+        cible.relative_to(racine)
+    except ValueError:
+        ctx.note(f"Chemin refusé : le fichier doit rester dans le projet ({racine}).")
+        return False
+    if protected_path(cible) and not ctx.confirm_always(
+        f"{cible.name} est un fichier protégé. Modifier ou créer quand même ?"
+    ):
+        ctx.note(f"Fichier protégé, non modifié : {cible}")
+        return False
     if cible.exists():
         ok, ancien = read_text_file(cible)
         if not ok:
@@ -398,11 +432,6 @@ def appliquer_fichier(cible: Path, contenu: str, ctx, action: str = "modificatio
             return False
         if ancien.strip() == nettoye.strip():
             ctx.note(f"Aucun changement : {cible.name}")
-            return False
-        if protected_path(cible) and not ctx.confirm_always(
-            f"{cible.name} est un fichier protégé. Modifier quand même ?"
-        ):
-            ctx.note(f"Fichier protégé, non modifié : {cible}")
             return False
         if not ctx.confirm_edit("Voulez-vous appliquer cette modification ?"):
             ctx.note(f"Modification refusée : {cible}")

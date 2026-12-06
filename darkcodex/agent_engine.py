@@ -312,6 +312,9 @@ def reprendre(task_id: str, ctx: Any) -> int:
         ctx.note("Mission illisible : plan sauvegardé invalide.")
         return 1
     for step in steps:
+        if step.get("status") == "needs_review":
+            ctx.note(f"Étape en attente de vérification manuelle : {step.get('title', step.get('id'))}. Aucune relance automatique.")
+            return 1
         if step.get("status") == "running":
             if step.get("kind") in {"command", "edit", "create", "delegate"}:
                 step["status"] = "needs_review"

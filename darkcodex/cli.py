@@ -2139,8 +2139,6 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
                         f"{mission.get('id', '?')} | {mission.get('status', '?')} | "
                         f"{mission.get('summary', 'Mission')}"
                     )
-        elif sous:
-            ctx.note("Usage : /task [description] | /task list | /task resume [id]")
         else:
             agent_engine.executer(reste, ctx)
         return True

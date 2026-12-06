@@ -677,17 +677,42 @@ def api_call(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(f"{API_BASE}{path}", data=data, headers=headers, method=method)
+    def parse_api_body(raw: str, status: int, content_type: str = "") -> dict:
+        raw = raw.lstrip("\ufeff").strip()
+        if not raw:
+            return {}
+        looks_html = (
+            "text/html" in content_type.lower()
+            or bool(re.search(r"(?is)<!doctype\s+html|<html(?:\s|>)|<title>", raw[:2000]))
+        )
+        if looks_html:
+            title = re.search(r"(?is)<title[^>]*>(.*?)</title>", raw[:5000])
+            title_text = re.sub(r"<[^>]+>", " ", title.group(1)).strip() if title else ""
+            title_text = re.sub(r"\s+", " ", title_text)[:120]
+            suffix = f" ({title_text})" if title_text else ""
+            return {
+                "detail": (
+                    f"Le serveur DarkCodex a renvoyé une page HTML au lieu du JSON attendu "
+                    f"(HTTP {status}){suffix}. Cela indique généralement un blocage du proxy, "
+                    "une page d'erreur de l'hébergeur ou une mauvaise URL API. "
+                    "Le contenu HTML a été masqué."
+                )
+            }
+        try:
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, dict) else {"detail": "Réponse JSON inattendue du serveur."}
+        except json.JSONDecodeError:
+            return {"detail": f"Réponse non JSON du serveur DarkCodex (HTTP {status}); contenu masqué."}
+
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read().decode("utf-8", errors="replace")
-            return response.status, json.loads(body) if body else {}
+            content_type = str(response.headers.get("Content-Type", ""))
+            return response.status, parse_api_body(body, response.status, content_type)
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
-        try:
-            parsed = json.loads(raw)
-        except json.JSONDecodeError:
-            parsed = {"detail": raw[:300]}
-        return exc.code, parsed
+        content_type = str(exc.headers.get("Content-Type", "")) if exc.headers else ""
+        return exc.code, parse_api_body(raw, exc.code, content_type)
     except urllib.error.URLError as exc:
         return 0, {"detail": f"Serveur injoignable ({exc.reason}). Vérifie ta connexion internet."}
     except TimeoutError:

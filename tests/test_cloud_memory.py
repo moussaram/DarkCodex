@@ -1,0 +1,69 @@
+import unittest
+import uuid
+from unittest import mock
+
+from server import cloud_memory, memory_api
+
+
+USER_ID = "11111111-1111-4111-8111-111111111111"
+CONVERSATION_ID = "22222222-2222-4222-8222-222222222222"
+MESSAGE_ID = "33333333-3333-4333-8333-333333333333"
+MEMORY_ID = "44444444-4444-4444-8444-444444444444"
+
+
+class CloudMemoryTests(unittest.TestCase):
+    def test_push_forces_authenticated_owner_and_upserts_rows(self):
+        payload = {
+            "conversation_id": CONVERSATION_ID,
+            "title": "Projet test",
+            "messages": [{
+                "id": MESSAGE_ID, "role": "user", "content": "Créer un script",
+                "created_at": "2026-12-06T10:00:00Z",
+            }],
+            "memories": [{
+                "id": MEMORY_ID, "category": "project", "content": "Projet DarkCodex",
+                "importance": 5,
+            }],
+        }
+        with mock.patch.object(cloud_memory, "_request", return_value=[]) as request:
+            counts = cloud_memory.push(USER_ID, payload)
+
+        self.assertEqual(counts, {"conversations": 1, "messages": 1, "memories": 1})
+        conversation_payload = request.call_args_list[0].kwargs["payload"]
+        message_payload = request.call_args_list[1].kwargs["payload"][0]
+        memory_payload = request.call_args_list[2].kwargs["payload"][0]
+        self.assertEqual(conversation_payload["user_id"], USER_ID)
+        self.assertEqual(message_payload["user_id"], USER_ID)
+        self.assertEqual(memory_payload["user_id"], USER_ID)
+        self.assertEqual(message_payload["conversation_id"], CONVERSATION_ID)
+
+    def test_push_rejects_unknown_role(self):
+        payload = {
+            "conversation_id": CONVERSATION_ID,
+            "messages": [{"id": MESSAGE_ID, "role": "admin", "content": "x"}],
+        }
+        with mock.patch.object(cloud_memory, "_request", return_value=[]):
+            with self.assertRaises(ValueError):
+                cloud_memory.push(USER_ID, payload)
+
+    def test_pull_is_scoped_to_authenticated_user_and_caps_limit(self):
+        with mock.patch.object(cloud_memory, "_request", return_value=[]) as request:
+            result = cloud_memory.pull(USER_ID, limit=9999)
+        self.assertEqual(set(result), {"conversations", "messages", "memories"})
+        for call in request.call_args_list:
+            self.assertEqual(call.kwargs["params"]["user_id"], f"eq.{USER_ID}")
+            self.assertEqual(call.kwargs["params"]["limit"], "500")
+
+    def test_api_sync_uses_user_from_device_token_not_payload(self):
+        payload = memory_api.MemorySyncIn(conversation_id=CONVERSATION_ID)
+        authenticated = {"user_id": USER_ID}
+        with mock.patch.object(memory_api.device, "verifier_token", return_value=authenticated), \
+             mock.patch.object(cloud_memory, "push", return_value={"conversations": 1, "messages": 0, "memories": 0}) as push:
+            result = memory_api.sync_memory(payload, authorization="Bearer device-token")
+        self.assertTrue(result["ok"])
+        push.assert_called_once()
+        self.assertEqual(push.call_args.args[0], USER_ID)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1724,6 +1724,8 @@ def cmd_chat(args: argparse.Namespace) -> int:
             print(f"  {C_CYAN}/refactoriser [fichier]{C_END}   → améliorer le code")
             print(f"  {C_CYAN}/resume [dossier]{C_END}         → résumer un projet")
             print(f"  {C_CYAN}/corriger [fichier]{C_END}       → corriger avec sauvegarde")
+            print(f"  {C_CYAN}/search [texte] [--glob motif]{C_END} → rechercher dans le projet")
+            print(f"  {C_CYAN}/workspace diff|apply|undo{C_END} → aperçu et restauration de modifications")
             print(f"  {C_CYAN}/expliquer [fichier]{C_END}      → expliquer un fichier")
             print(f"\n{C_BOLD}{C_YELLOW}━━━━━━ AGENT TERMINAL ━━━━━━━━━━━━━━━━{C_END}")
             print(f"  {C_CYAN}/run [commande]{C_END}          → exécuter une commande")

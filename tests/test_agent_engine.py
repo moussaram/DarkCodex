@@ -52,6 +52,32 @@ class AgentEngineTests(unittest.TestCase):
             target = agent_engine._safe_target(root, "src/main.py")
             self.assertEqual(target, root / "src" / "main.py")
 
+    def test_safe_target_refuse_fichier_secret(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with self.assertRaises(ValueError):
+                agent_engine._safe_target(root, ".env.production")
+            with self.assertRaises(ValueError):
+                agent_engine._safe_target(root, "credentials.json")
+
+    def test_create_ne_remplace_pas_un_fichier_existant(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "already.py"
+            target.write_text("original", encoding="utf-8")
+            step = {
+                "kind": "create",
+                "target": "already.py",
+                "instruction": "create",
+                "title": "create",
+            }
+            class Ctx:
+                cwd = root
+            success, message = agent_engine._run_step(step, Ctx())
+            self.assertFalse(success)
+            self.assertIn("existe déjà", message)
+            self.assertEqual(target.read_text(encoding="utf-8"), "original")
+
     def test_lister_retourne_les_missions_enregistrees(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

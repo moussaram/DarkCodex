@@ -83,7 +83,7 @@ def appliquer(root: Path, ident: str) -> Path:
     data = _transaction(root, ident)
     if data["status"] != "pending":
         raise ValueError("Cette proposition n'est plus en attente.")
-    target = (root.resolve() / data["path"]).resolve()
+    target = _transaction_target(root, data)
     if not target.is_file() or target.is_symlink():
         raise ValueError("Le fichier cible n'est plus disponible.")
     current = target.read_text(encoding="utf-8")
@@ -101,7 +101,7 @@ def annuler(root: Path, ident: str) -> Path:
     data = _transaction(root, ident)
     if data["status"] != "applied":
         raise ValueError("Cette transaction n'a pas été appliquée ou a déjà été annulée.")
-    target = (root.resolve() / data["path"]).resolve()
+    target = _transaction_target(root, data)
     if not target.is_file() or target.is_symlink():
         raise ValueError("Le fichier cible n'est plus disponible.")
     current = target.read_text(encoding="utf-8")
@@ -124,6 +124,24 @@ def _transaction(root: Path, ident: str) -> dict:
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError("Transaction introuvable ou illisible.") from exc
     return data
+
+
+def _transaction_target(root: Path, data: dict) -> Path:
+    base = root.resolve()
+    relative = Path(str(data.get("path") or ""))
+    if relative.is_absolute() or not relative.parts or any(part in {"..", ""} for part in relative.parts):
+        raise ValueError("Chemin de transaction invalide.")
+    lexical = base / relative
+    if lexical.is_symlink():
+        raise ValueError("Les liens symboliques ne sont pas modifiés.")
+    target = lexical.resolve()
+    try:
+        target.relative_to(base)
+    except ValueError as exc:
+        raise ValueError("Le chemin de transaction sort du projet.") from exc
+    if not _safe_text(target):
+        raise ValueError("La transaction vise un fichier protégé ou non textuel.")
+    return target
 
 
 def _write_transaction(root: Path, ident: str, data: dict) -> None:

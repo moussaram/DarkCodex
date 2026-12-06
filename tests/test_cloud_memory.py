@@ -3,6 +3,7 @@ import uuid
 from unittest import mock
 
 from server import cloud_memory, memory_api
+from darkcodex import cli
 
 
 USER_ID = "11111111-1111-4111-8111-111111111111"
@@ -63,6 +64,15 @@ class CloudMemoryTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         push.assert_called_once()
         self.assertEqual(push.call_args.args[0], USER_ID)
+
+
+    def test_cli_sends_local_history_to_chat_api(self):
+        history = [{"role": "user", "content": "Nous créons un scraper."},
+                   {"role": "assistant", "content": "Le fichier sera scraper.py."}]
+        with mock.patch.object(cli, "api_call_session", return_value=(200, {"reponse": "suite"})) as call:
+            code, answer, _ = cli.server_answer({"token": "dkx_test"}, "Continue le fichier.", history)
+        self.assertEqual((code, answer), (0, "suite"))
+        self.assertEqual(call.call_args.kwargs["payload"]["historique"], history)
 
 
 if __name__ == "__main__":

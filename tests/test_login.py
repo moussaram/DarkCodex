@@ -334,9 +334,10 @@ class SasPayTests(unittest.TestCase):
         self.assertFalse(srv_saspay.meme_montant("abc", 500))
 
     def test_creer_session_enveloppe_ou_objet_seul(self):
-        for corps in ({"success": True, "code": 201, "data": {"id": "s1", "checkout_url": "https://pay/x"}},
-                      {"id": "s1", "checkout_url": "https://pay/x"}):
-            with mock.patch.dict("os.environ", self.ENV), mock.patch.object(srv_saspay.requests, "request") as req:
+        for corps in ({"success": True, "code": 201, "data": {"id": "s1", "checkout_url": "https://pay.saspay.me/checkout/x"}},
+                      {"id": "s1", "checkout_url": "https://pay.saspay.me/checkout/x"}):
+            with mock.patch.dict("os.environ", self.ENV), mock.patch("server.saspay.requests.Session") as session_factory:
+                req = session_factory.return_value.request
                 req.return_value.ok = True
                 req.return_value.json.return_value = corps
                 session = srv_saspay.creer_session(montant=500, description="d", email="a@b.c", nom="Awa")
@@ -347,6 +348,7 @@ class SasPayTests(unittest.TestCase):
 
     def test_erreur_saspay_ne_fuit_pas_la_cle(self):
         with mock.patch.dict("os.environ", self.ENV), mock.patch.object(srv_saspay.requests, "request") as req:
+            req = session_factory.return_value.request
             req.return_value.ok = False
             req.return_value.status_code = 401
             req.return_value.json.return_value = {"success": False, "error": {"message": "Clé invalide", "code": "x"}}

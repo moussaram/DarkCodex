@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -85,33 +86,49 @@ def executer(role: str, mission: str, ctx: Any, contexte_precedent: str = "") ->
     path = _save_report(ctx.cwd, key, mission, output)
     return 0, f"{output}\n\nRapport enregistré : {path.relative_to(ctx.cwd)}"
 
-def equipe(mission: str, ctx: Any) -> int:
-    """Fait collaborer les rôles en chaîne, en transmettant les conclusions."""
+def equipe(mission: str, ctx: Any, max_workers: int = 3) -> int:
+    """Exécute les spécialistes indépendants en parallèle, avec concurrence bornée."""
     mission = (mission or "").strip()
     if not mission:
         ctx.note("Usage : /agents team [mission]")
         return 2
     ordre = ("architect", "developer", "tester", "reviewer", "documenter")
-    rapports: list[str] = []
-    for index, role in enumerate(ordre, 1):
-        ctx.note(f"\n[{index}/{len(ordre)}] Sous-agent : {ROLES[role]['label']}")
-        code, output = executer(role, mission, ctx, "\n\n".join(rapports))
-        if code != 0:
-            ctx.note(output)
-            ctx.note(f"Équipe interrompue au rôle {role}.")
-            return code
-        rapports.append(f"## {ROLES[role]['label']}\n{output}")
+    workers = max(1, min(int(max_workers), 3, len(ordre)))
+    ctx.note(f"Équipe parallèle : {len(ordre)} spécialistes, {workers} tâches simultanées.")
+    results: dict[str, tuple[int, str]] = {}
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="darkcodex-agent") as pool:
+        futures = {pool.submit(executer, role, mission, ctx): role for role in ordre}
+        for future in as_completed(futures):
+            role = futures[future]
+            try:
+                results[role] = future.result()
+            except Exception as exc:
+                results[role] = (1, f"Erreur du sous-agent {role}: {type(exc).__name__}: {exc}")
+    rapports = []
+    failures = []
+    for role in ordre:
+        code, output = results[role]
+        ctx.note(f"\n[{ROLES[role]['label']}]")
         ctx.note(output)
+        if code == 0:
+            rapports.append(f"## {ROLES[role]['label']}\n{output}")
+        else:
+            failures.append(role)
     folder = ctx.cwd / ".darkcodex" / "agents"
     folder.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     synthese = folder / f"{stamp}-team.md"
     synthese.write_text(
         f"# Rapport de l'équipe DarkCodex\n\nMission : {mission}\n\n"
-        + "\n\n".join(rapports),
+        + "\n\n".join(rapports)
+        + ("\n\nÉchecs : " + ", ".join(failures) if failures else ""),
         encoding="utf-8",
     )
-    ctx.note(f"\nÉquipe terminée. Synthèse : {synthese.relative_to(ctx.cwd)}")
+    ctx.note(f"\nSynthèse enregistrée : {synthese.relative_to(ctx.cwd)}")
+    if failures:
+        ctx.note("Équipe partiellement terminée. Rôles en échec : " + ", ".join(failures))
+        return 1
+    ctx.note("Tous les sous-agents ont terminé.")
     return 0
 
 def rapports_recents(cwd: Path, limit: int = 20) -> list[Path]:

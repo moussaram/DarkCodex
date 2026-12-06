@@ -212,6 +212,55 @@ def executer(demande: str, ctx: Any) -> int:
     return 0
 
 
+
+def reprendre(task_id: str, ctx: Any) -> int:
+    """Reprend les étapes en attente d'une mission interrompue."""
+    identifiant = (task_id or "").strip()
+    if not re.fullmatch(r"[a-f0-9]{12}", identifiant):
+        ctx.note("Usage : /task resume [identifiant de 12 caractères]")
+        return 2
+    path = ctx.cwd / ".darkcodex" / "tasks" / f"{identifiant}.json"
+    try:
+        task = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        ctx.note(f"Mission introuvable ou illisible : {identifiant}")
+        return 1
+    if task.get("status") == "completed":
+        ctx.note("Cette mission est déjà terminée.")
+        return 0
+    task["status"] = "running"
+    for index, step in enumerate(task.get("steps", []), 1):
+        if step.get("status") in {"completed", "skipped"}:
+            continue
+        ctx.note(f"\n[Reprise {index}/{len(task['steps'])}] {step.get('title', 'Étape')}")
+        if step.get("kind") in {"command", "edit", "create"}:
+            if not ctx.confirm_command(f"Reprendre l'étape « {step.get('title')} » ?"):
+                step["status"] = "skipped"
+                step["result"] = "Ignorée lors de la reprise."
+                task["updated_at"] = _now()
+                _save(ctx.cwd, task)
+                continue
+        step["status"] = "running"
+        task["updated_at"] = _now()
+        _save(ctx.cwd, task)
+        success, result = _run_step(step, ctx)
+        step["status"] = "completed" if success else "failed"
+        step["result"] = result[-MAX_PLAN_CHARS:]
+        task["updated_at"] = _now()
+        _save(ctx.cwd, task)
+        ctx.note(result)
+        if not success:
+            task["status"] = "paused"
+            _save(ctx.cwd, task)
+            ctx.note(f"Mission toujours en pause : {identifiant}")
+            return 1
+    task["status"] = "completed"
+    task["updated_at"] = _now()
+    _save(ctx.cwd, task)
+    ctx.note(f"\n✅ Mission reprise et terminée : {identifiant}")
+    return 0
+
+
 def lister(cwd: Path) -> list[dict[str, Any]]:
     folder = cwd / ".darkcodex" / "tasks"
     if not folder.is_dir():

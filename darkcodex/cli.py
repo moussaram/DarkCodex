@@ -1272,11 +1272,43 @@ C_MAGENTA = "\033[95m"
 C_BOLD = "\033[1m"
 C_END = "\033[0m"
 
-# Wordmark volontairement simple : le nom reste lisible sur les terminaux étroits.
-BANNER = (
-    f"{C_BOLD}\033[97mDARK{C_RED}CODEX{C_END}\n"
-    f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\n"
-)
+# Grand wordmark ASCII : lisible, reconnaissable et adapté aux petits terminaux.
+# Le dessin utilise 44 colonnes ; sur un écran plus étroit, on conserve un titre
+# compact pour éviter tout retour à la ligne incontrôlé.
+_LOGO_GLYPHS = {
+    "D": ("###.", "#..#", "#..#", "#..#", "###."),
+    "A": (".##.", "#..#", "####", "#..#", "#..#"),
+    "R": ("###.", "#..#", "###.", "#.#.", "#..#"),
+    "K": ("#..#", "#.#.", "##..", "#.#.", "#..#"),
+    "C": (".###", "#...", "#...", "#...", ".###"),
+    "O": (".##.", "#..#", "#..#", "#..#", ".##."),
+    "E": ("####", "#...", "###.", "#...", "####"),
+    "X": ("#..#", ".##.", ".##.", ".##.", "#..#"),
+}
+
+def _grand_logo() -> str:
+    lignes = []
+    for ligne in range(5):
+        morceaux = []
+        for lettre in "DARKCODEX":
+            couleur = "\033[97m" if lettre in "DARK" else C_RED
+            pixels = _LOGO_GLYPHS[lettre][ligne].replace("#", "█").replace(".", " ")
+            morceaux.append(f"{C_BOLD}{couleur}{pixels}{C_END}")
+        lignes.append(" ".join(morceaux))
+    return "\n".join(lignes)
+
+def _construire_banniere() -> str:
+    if terminal_columns() >= 48:
+        return (
+            f"{_grand_logo()}\n"
+            f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\n"
+        )
+    return (
+        f"{C_BOLD}\033[97mDARK{C_RED}CODEX{C_END}\n"
+        f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\n"
+    )
+
+BANNER = _construire_banniere()
 
 
 def terminal_columns() -> int:

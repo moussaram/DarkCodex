@@ -233,8 +233,18 @@ def chat(payload: ChatIn, authorization: str | None = Header(None)) -> Any:
 
     try:
         reponse, tokens_utilises = gemini.appeler_gemini(
-            payload.message, payload.historique, user_id
+            payload.message, payload.historique, user_id, budget_tokens=solde
         )
+    except gemini.GeminiQuotaError as exc:
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "status": "solde_insuffisant",
+                "tokens_solde": solde,
+                "plan": session["plan"],
+                "message": str(exc),
+            },
+        ) from exc
     except gemini.GeminiError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

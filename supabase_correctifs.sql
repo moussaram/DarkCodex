@@ -9,7 +9,8 @@ revoke all on table public.licences from anon, authenticated;
 alter table public.device_codes add column if not exists refresh_token text;
 
 -- ═══ Problèmes 6 et 7 : débit de tokens ATOMIQUE ═══
--- Un seul UPDATE : pas de lecture puis écriture. Si le solde tombe à 0,
+-- Un seul UPDATE : pas de lecture puis écriture. Le débit réel est plafonné au solde disponible.
+-- Si le solde tombe à 0,
 -- le plan repasse à 'gratuit' (plus de fonctions Pro sans tokens).
 create or replace function public.debiter_tokens(
   p_user_id uuid,
@@ -21,10 +22,10 @@ security definer
 set search_path = public
 as $$
 update public.profils
-set tokens_solde = greatest(0, tokens_solde - greatest(0, p_tokens)),
-    tokens_utilises = tokens_utilises + greatest(0, p_tokens),
+set tokens_solde = greatest(0, tokens_solde - least(greatest(0, tokens_solde), greatest(0, p_tokens))),
+    tokens_utilises = tokens_utilises + least(greatest(0, tokens_solde), greatest(0, p_tokens)),
     plan = case
-      when tokens_solde - greatest(0, p_tokens) <= 0 then 'gratuit'
+      when tokens_solde - least(greatest(0, tokens_solde), greatest(0, p_tokens)) <= 0 then 'gratuit'
       else plan
     end
 where id = p_user_id

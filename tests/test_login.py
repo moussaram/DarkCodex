@@ -157,6 +157,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(data["solde_restant"], 4850)
         self.assertEqual(data["plan"], "gratuit")
         self.assertEqual(gemini_call.call_args.args[0], "explique ce projet")
+        self.assertEqual(gemini_call.call_args.kwargs["budget_tokens"], 5000)
         debit.assert_called_once_with("u1", 150)
         maj.assert_not_called()
 

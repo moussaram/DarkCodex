@@ -39,6 +39,10 @@ class GeminiError(RuntimeError):
     """Erreur Gemini exploitable par l'API DarkCodex."""
 
 
+class GeminiQuotaError(GeminiError):
+    """Le budget de tokens du compte ne suffit pas pour cette requête."""
+
+
 def _int_env(name: str, default: int, minimum: int, maximum: int) -> int:
     try:
         value = int(os.environ.get(name, str(default)))
@@ -160,10 +164,58 @@ def _error_message(status: int, detail: str) -> str:
     return base
 
 
+def _compter_tokens(
+    key: str,
+    selected_model: str,
+    system_instruction: dict[str, Any],
+    contents: list[dict[str, Any]],
+    timeout: int,
+) -> int:
+    """Compte le prompt côté Google avant génération, afin de respecter le solde."""
+    endpoint = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{urllib.parse.quote(selected_model, safe='')}:countTokens"
+    )
+    body = {"systemInstruction": system_instruction, "contents": contents}
+    request = urllib.request.Request(
+        endpoint,
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "Accept": "application/json",
+            "User-Agent": "DarkCodex/2.x Gemini-REST",
+            "x-goog-api-key": key,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:2000]
+        raise GeminiError(
+            "Impossible de vérifier le budget de tokens auprès de Gemini : "
+            + _error_message(exc.code, detail)
+        ) from exc
+    except (TimeoutError, urllib.error.URLError) as exc:
+        raise GeminiError("Impossible de compter les tokens du prompt auprès de Gemini. Réessayez.") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise GeminiError("Gemini a renvoyé un résultat de comptage invalide.") from exc
+
+    try:
+        count = int(data.get("totalTokens") or 0)
+    except (AttributeError, TypeError, ValueError):
+        count = 0
+    if count <= 0:
+        raise GeminiError("Gemini n'a pas fourni le nombre de tokens du prompt ; génération annulée par sécurité.")
+    return count
+
+
 def appeler_gemini(
     message: str,
     historique: list[dict[str, Any]] | None = None,
     user_id: str | None = None,
+    budget_tokens: int | None = None,
 ) -> tuple[str, int]:
     """Retourne (réponse, tokens réellement déclarés par Gemini)."""
     key = api_key()
@@ -172,9 +224,30 @@ def appeler_gemini(
     retries = _int_env("GEMINI_MAX_RETRIES", DEFAULT_RETRIES, 0, 5)
     max_output = _int_env("GEMINI_MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS, 256, 32768)
 
+    system_instruction = {"parts": [{"text": SYSTEM_PROMPT}]}
+    contents = _history_contents(historique, message)
+    if budget_tokens is not None:
+        budget = max(0, int(budget_tokens))
+        if budget <= 0:
+            raise GeminiQuotaError("Votre solde de tokens est épuisé.")
+        prompt_tokens = _compter_tokens(
+            key, selected_model, system_instruction, contents, timeout
+        )
+        remaining_for_output = budget - prompt_tokens
+        if remaining_for_output <= 0:
+            raise GeminiQuotaError(
+                f"Solde insuffisant : le prompt nécessite environ {prompt_tokens} tokens "
+                f"et votre solde est de {budget}. Réduisez l'historique ou rechargez votre compte."
+            )
+        max_output = min(max_output, remaining_for_output)
+        logger.info(
+            "Gemini budget user=%s balance=%s prompt=%s output_cap=%s",
+            user_id or "unknown", budget, prompt_tokens, max_output,
+        )
+
     body = {
-        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-        "contents": _history_contents(historique, message),
+        "systemInstruction": system_instruction,
+        "contents": contents,
         "generationConfig": {
             "temperature": 0.2,
             "topP": 0.95,

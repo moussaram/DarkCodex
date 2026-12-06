@@ -115,7 +115,12 @@ def _donnees(body: Any) -> Any:
     return body
 
 
-def _appel(\n    methode: str,\n    chemin: str,\n    payload: dict[str, Any] | None = None,\n    params: dict[str, Any] | None = None,\n) -> Any:
+def _appel(
+    methode: str,
+    chemin: str,
+    payload: dict[str, Any] | None = None,
+    params: dict[str, Any] | None = None,
+) -> Any:
     method = methode.upper()
     if not chemin.startswith("/") or ".." in chemin.split("/"):
         raise SasPayError("Chemin API SasPay invalide.")

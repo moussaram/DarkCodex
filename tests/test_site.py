@@ -401,7 +401,7 @@ class EspaceClientTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("/confirmer-paiement", texte)
-        self.assertIn("essai < 14", texte)  # ≈ 40 s de vérification au retour de SasPay
+        self.assertIn("essai < 20", texte)  # jusqu’à 60 s de vérification au retour de SasPay
         self.assertIn("tapez /solde", texte)
 
     def test_pages_et_fichiers_statiques(self):

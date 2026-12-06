@@ -29,6 +29,17 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(policy.fichier_sensible(Path("/project/config/credentials.json")))
         self.assertTrue(policy.fichier_sensible(Path("/project/certs/server.pem")))
 
+    def test_unknown_shell_command_fails_closed(self):
+        level, reason = policy.classifier_commande("python app.py")
+        self.assertEqual(level, "sensible")
+        self.assertIn("non classifiée", reason)
+
+    def test_safe_test_command_remains_automatable(self):
+        self.assertEqual(policy.classifier_commande("python -m pytest -q"), ("sûre", ""))
+
+    def test_shell_chaining_requires_confirmation(self):
+        self.assertEqual(policy.classifier_commande("python -m pytest && rm -f x")[0], "sensible")
+
     def test_regular_source_file_is_not_sensitive(self):
         self.assertFalse(policy.fichier_sensible(Path("/project/src/main.py")))
 

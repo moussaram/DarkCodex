@@ -58,6 +58,18 @@ def question_commande(mode: str) -> str:
     return "Autoriser ?" if mode == "autoedit" else "Exécuter cette commande ?"
 
 
+def _confirmer_commande(commande: str, ctx: Any) -> bool:
+    """Force une validation explicite pour toute commande sensible ou inconnue."""
+    niveau, raison = policy.classifier_commande(commande)
+    if niveau == "sensible":
+        question = (
+            "CONFIRMATION EXPLICITE REQUISE — " + raison
+            + "\nCommande : " + commande
+        )
+        return ctx.confirm_always(question)
+    return ctx.confirm_command(question_commande(ctx.mode))
+
+
 # ── Détection des commandes du projet ──────────────────────────
 
 
@@ -223,16 +235,7 @@ def executer(commande: str, ctx: Any, corriger: bool = True) -> int:
         ctx.note(f"⛔ Commande refusée ({raison}) : {commande}")
         return 1
 
-    niveau, raison_confirmation = policy.classifier_commande(commande)
-    question = question_commande(ctx.mode)
-    if niveau == "sensible":
-        question = (
-            "CONFIRMATION EXPLICITE REQUISE — " + raison_confirmation
-            + "\\nCommande : " + commande
-        )
-        autorisee = ctx.confirm_always(question)
-    else:
-        autorisee = ctx.confirm_command(question)
+    autorisee = _confirmer_commande(commande, ctx)
     if not autorisee:
         ctx.note("Commande annulée.")
         return 1
@@ -302,7 +305,7 @@ def corriger_et_relancer(commande: str, sortie: str, code: int, ctx: Any) -> int
         if raison:
             ctx.note(f"⛔ Correction refusée ({raison}) : {corrigee}")
             return code_actuel
-        if not ctx.confirm_command(f"Relancer avec la commande corrigée ?\n   {corrigee}"):
+        if not _confirmer_commande(corrigee, ctx):
             ctx.note("Correction refusée.")
             return code_actuel
         actuelle = corrigee

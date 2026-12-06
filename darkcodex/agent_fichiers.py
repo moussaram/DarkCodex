@@ -163,10 +163,8 @@ PROTECTED_NAMES = {"auth.json"}
 
 
 def protected_path(path: Path) -> bool:
-    """Fichiers sensibles : jamais modifiés sans confirmation explicite."""
-    name = path.name.lower()
-    return name.startswith(".env") or name in PROTECTED_NAMES
-
+    """Fichiers sensibles : exclus des scans et protégés des modifications."""
+    return policy.fichier_sensible(path)
 
 def fichier_infos(path: Path, content: str) -> str:
     lignes = content.count("\n") + (0 if content.endswith("\n") or not content else 1)

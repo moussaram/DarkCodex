@@ -29,19 +29,31 @@ _SENSITIVE_NAMES = {
 _SENSITIVE_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"}
 
 
-def classifier_commande(command: str) -> tuple[str, str]:
-    """Retourne ('sûre', '') ou ('sensible', raison).
+_SAFE_COMMANDS = (
+    r"^(pwd|ls|dir|cat|head|tail|less|more|grep|rg|wc|file|stat|whoami|date)(\s|$)",
+    r"^git\s+(status|diff|log|show|branch)(\s|$)",
+    r"^python(3)?\s+-m\s+(pytest|unittest|compileall|ruff|flake8|pylint|mypy)(\s|$)",
+    r"^(pytest|ruff|flake8|pylint|mypy)(\s|$)",
+    r"^(npm|pnpm|yarn)\s+(test|run\s+(test|build|lint))(\s|$)",
+    r"^flutter\s+(test|analyze|build)(\s|$)",
+    r"^cargo\s+(test|check|build)(\s|$)",
+    r"^go\s+(test|vet|build)(\s|$)",
+)
 
-    Les commandes déjà interdites par agent_terminal restent refusées avant
-    d'atteindre cette classification.
-    """
+
+def classifier_commande(command: str) -> tuple[str, str]:
+    """Politique fail-closed : seules les commandes sûres connues sont automatisables."""
     value = (command or "").strip().lower()
     if not value:
         return "sûre", ""
     for pattern, reason in _SENSITIVE_COMMANDS:
         if re.search(pattern, value, flags=re.IGNORECASE):
             return "sensible", reason
-    return "sûre", ""
+    if any(token in value for token in (";", "&&", "||", "|", "$(", "\n")) or chr(96) in value:
+        return "sensible", "chaînage ou substitution shell nécessitant une validation"
+    if any(re.search(pattern, value, flags=re.IGNORECASE) for pattern in _SAFE_COMMANDS):
+        return "sûre", ""
+    return "sensible", "commande non classifiée — validation explicite requise"
 
 
 def fichier_sensible(path: Path) -> bool:

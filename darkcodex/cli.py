@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import textwrap
 import time
 import uuid
 import urllib.error
@@ -1271,27 +1272,101 @@ C_MAGENTA = "\033[95m"
 C_BOLD = "\033[1m"
 C_END = "\033[0m"
 
-BANNER = f"""{C_RED}{C_BOLD}
- ██████╗  █████╗ ██████╗ ██╗  ██╗ ██████╗ ██████╗ ██████╗ ███████╗██╗  ██╗
- ██╔══██╗██╔══██╗██╔══██╗██║ ██╔╝██╔════╝██╔═══██╗██╔══██╗██╔════╝╚██╗██╔╝
- ██║  ██║███████║██████╔╝█████╔╝ ██║     ██║   ██║██║  ██║█████╗   ╚███╔╝ 
- ██║  ██║██╔══██║██╔══██╗██╔═██╗ ██║     ██║   ██║██║  ██║██╔══╝   ██╔██╗ 
- ██████╔╝██║  ██║██║  ██║██║  ██╗╚██████╗╚██████╔╝██████╔╝███████╗██╔╝ ██╗
- ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝
-{C_END}{C_CYAN}          DarkCodex v{__version__} - Unrestricted AI {C_END}
-"""
+# Wordmark volontairement simple : le nom reste lisible sur les terminaux étroits.
+BANNER = (
+    f"{C_BOLD}\\033[97mDARK{C_RED}CODEX{C_END}\\n"
+    f"{C_CYAN}Assistant IA de programmation · v{__version__}{C_END}\\n"
+)
 
 
-def type_writer(text: str, prefix: str = "", delay: float = 0.001) -> None:
-    """Animates text output character by character (C11 : 0.001 s)."""
-    for line in text.splitlines():
-        sys.stdout.write(prefix)
-        for char in line:
-            sys.stdout.write(char)
-            sys.stdout.flush()
-            time.sleep(delay)
-        sys.stdout.write("\n")
+def terminal_columns() -> int:
+    """Largeur réelle du terminal, avec une valeur de secours pour Termux."""
+    try:
+        return max(24, shutil.get_terminal_size(fallback=(80, 24)).columns)
+    except (OSError, AttributeError):
+        return 80
+
+
+def formater_reponse(texte: str, largeur: int | None = None) -> str:
+    """Recompose les paragraphes et listes à la largeur disponible du terminal."""
+    largeur = max(24, int(largeur or (terminal_columns() - 4)))
+    lignes = (texte or "").replace("\\r\\n", "\\n").replace("\\r", "\\n").split("\\n")
+    resultat: list[str] = []
+    paragraphe: list[str] = []
+    dans_code = False
+
+    def vider_paragraphe() -> None:
+        if not paragraphe:
+            return
+        brut = " ".join(part.strip() for part in paragraphe if part.strip()).strip()
+        paragraphe.clear()
+        if not brut:
+            return
+        match = re.match(r"^(\\s*(?:[-*+]\\s+|\\d+[.)]\\s+))", brut)
+        if match:
+            debut = match.group(1)
+            contenu = brut[len(debut):]
+            initial = debut
+            suite = " " * len(debut)
+        elif brut.startswith("> "):
+            initial, suite, contenu = "> ", "> ", brut[2:]
+        else:
+            initial = suite = ""
+            contenu = brut
+        wrapper = textwrap.TextWrapper(
+            width=largeur,
+            initial_indent=initial,
+            subsequent_indent=suite,
+            break_long_words=True,
+            break_on_hyphens=False,
+            replace_whitespace=True,
+            drop_whitespace=True,
+        )
+        resultat.extend(wrapper.wrap(contenu) or [initial.rstrip()])
+
+    for ligne in lignes:
+        if ligne.strip().startswith("```"):
+            vider_paragraphe()
+            dans_code = not dans_code
+            resultat.append(ligne[:largeur])
+            continue
+        if dans_code:
+            # Conserver l'indentation du code et couper uniquement les lignes trop longues.
+            if len(ligne) <= largeur:
+                resultat.append(ligne)
+            else:
+                indentation = len(ligne) - len(ligne.lstrip(" "))
+                prefixe = " " * min(indentation, max(0, largeur - 8))
+                resultat.extend(textwrap.wrap(
+                    ligne.strip(),
+                    width=max(12, largeur - len(prefixe)),
+                    initial_indent=prefixe,
+                    subsequent_indent=prefixe + "  ",
+                    break_long_words=True,
+                    break_on_hyphens=False,
+                ))
+            continue
+        if not ligne.strip():
+            vider_paragraphe()
+            if resultat and resultat[-1] != "":
+                resultat.append("")
+        else:
+            paragraphe.append(ligne)
+
+    vider_paragraphe()
+    while resultat and resultat[-1] == "":
+        resultat.pop()
+    return "\\n".join(resultat)
+
+
+def type_writer(text: str, prefix: str = "", delay: float = 0.0) -> None:
+    """Affiche une réponse reformatée à la largeur de l'écran."""
+    contenu = formater_reponse(text, max(24, terminal_columns() - 4))
+    for line in contenu.splitlines() or [""]:
+        sys.stdout.write(prefix + line + "\\n")
         sys.stdout.flush()
+        if delay > 0:
+            time.sleep(delay)
 
 
 def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict) -> bool:
@@ -1717,7 +1792,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
         
         # Animate the output with a typewriter effect
         prefix = f"{C_BOLD}{C_CYAN}│{C_END} "
-        type_writer(output, prefix=prefix, delay=0.001)
+        type_writer(output, prefix=prefix, delay=0)
         
         print(f"{C_BOLD}{C_CYAN}└" + "─" * 58 + f"{C_END}\n")
         

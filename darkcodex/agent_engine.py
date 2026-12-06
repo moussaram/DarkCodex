@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import agent_fichiers, agent_terminal, agent_subagents
+from . import agent_fichiers, agent_terminal, agent_subagents, mission_memory
 
 MAX_STEPS = 8
 MAX_PLAN_CHARS = 24000
@@ -164,6 +164,11 @@ def planifier(demande: str, ctx: Any) -> dict[str, Any] | None:
         contexte = agent_fichiers.resume_projet(info)
     except Exception:
         contexte = f"Projet : {ctx.cwd}"
+    experiences = mission_memory.context_for(ctx.cwd, demande)
+    memory_context = (
+        "\n\nEXPÉRIENCES PERTINENTES DE MISSIONS ANTÉRIEURES (à évaluer, pas à suivre aveuglément) :\n" + experiences
+        if experiences else ""
+    )
     prompt = (
         "Tu es l'orchestrateur de DarkCodex. Décompose la demande en étapes concrètes, "
         "ordonnées et vérifiables. Ne prétends pas avoir exécuté une action.\n"
@@ -177,6 +182,7 @@ def planifier(demande: str, ctx: Any) -> dict[str, Any] | None:
         "Déclare les dépendances avec les numéros des étapes précédentes. "
         "N'inclus pas de commandes destructrices. Les chemins doivent être relatifs au projet.\n\n"
         f"Demande utilisateur :\n{demande}\n\nContexte projet :\n{contexte}"
+        f"{memory_context}"
     )
     code, output = agent_subagents.ask_with_retry(ctx, prompt)
     if code != 0:
@@ -258,6 +264,11 @@ def executer(demande: str, ctx: Any) -> int:
         "status": "running",
         "steps": plan["steps"],
     }
+    mission_memory.record_event(
+        ctx.cwd, "decision", "approved", "Plan approuvé : " + task["summary"],
+        "Demande : " + demande + "\nPlan : " + resume_plan,
+        task_id=task["id"], evidence="Confirmation explicite reçue avant exécution.",
+    )
     path = _save(ctx.cwd, task)
     ctx.note(f"\n🧭 Mission : {task['summary']}")
     ctx.note(f"📋 Plan enregistré : {path.relative_to(ctx.cwd)}")
@@ -275,6 +286,12 @@ def executer(demande: str, ctx: Any) -> int:
         step["result"] = result[-MAX_PLAN_CHARS:]
         task["updated_at"] = _now()
         _save(ctx.cwd, task)
+        if step.get("kind") == "delegate":
+            mission_memory.record_event(ctx.cwd, "delegation", "completed" if success else "failed", "Sous-agent " + str(step.get("role") or "inconnu") + " : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
+        if success:
+            mission_memory.record_event(ctx.cwd, "solution", "validated", "Étape validée : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
+        else:
+            mission_memory.record_event(ctx.cwd, "error", "observed", "Échec : " + step.get("title", "étape"), result, task_id=task["id"], step_id=step.get("id", ""), evidence=proof)
         ctx.note(result)
         if not success:
             task["status"] = "paused"

@@ -105,6 +105,21 @@ Variables Gemini à configurer dans Render → DarkCodex → Environment :
 
 Les variables Supabase existantes (`SUPABASE_URL`, `SUPABASE_SERVICE_KEY` et `SUPABASE_ANON_KEY`) restent configurées séparément dans Render. La clé de service Supabase ne doit jamais être exposée au navigateur.
 
+## Documents fondamentaux et comportement du moteur
+
+Les dix fichiers de `core/` sont chargés dans l'instruction système envoyée à Gemini
+à chaque requête `POST /chat`. Ils définissent l'identité, la mission, la personnalité,
+la philosophie, la constitution, la méthode de décision et le style de communication.
+
+Le chargement est centralisé dans `server/gemini.py`. Les mêmes instructions sont
+utilisées pour le comptage préalable des tokens et pour la génération, afin que le budget
+tienne compte des documents fondamentaux. Les fichiers absents ou illisibles sont signalés
+dans les journaux du serveur.
+
+Ces documents ne donnent pas à l'IA de nouvelles capacités techniques : les outils,
+accès et permissions réellement disponibles restent déterminants. La sécurité, la légalité
+et les autorisations priment sur les objectifs d'autonomie.
+
 ## Abonnement
 
 DarkCodex fonctionne uniquement avec le serveur central et les comptes : pas de cle

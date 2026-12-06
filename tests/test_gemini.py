@@ -1,6 +1,6 @@
 import unittest
 
-from server.gemini import _error_message, _history_contents
+from pathlib import Path\nimport tempfile\n\nfrom server.gemini import (\n    CORE_DOCUMENTS, _error_message, _history_contents,\n    charger_documents_fondamentaux, construire_instruction_systeme,\n)
 
 
 class GeminiErrorHandlingTests(unittest.TestCase):
@@ -29,6 +29,38 @@ class GeminiErrorHandlingTests(unittest.TestCase):
         self.assertEqual(contents[0]["role"], "user")
         self.assertEqual(contents[-1]["role"], "user")
         self.assertIn("Comment vas-tu ?", contents[-1]["parts"][0]["text"])
+
+
+    def test_charge_les_dix_documents_fondamentaux_dans_ordre(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            for index, filename in enumerate(CORE_DOCUMENTS):
+                (folder / filename).write_text(f"CONTENU-{index}-{filename}", encoding="utf-8")
+            documents = charger_documents_fondamentaux(folder)
+        self.assertEqual(documents.count("====="), len(CORE_DOCUMENTS))
+        for index, filename in enumerate(CORE_DOCUMENTS):
+            self.assertIn(f"CONTENU-{index}-{filename}", documents)
+        self.assertLess(documents.index(CORE_DOCUMENTS[0]), documents.index(CORE_DOCUMENTS[-1]))
+
+    def test_instruction_systeme_inclut_constitution_et_garde_fous(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            for filename in CORE_DOCUMENTS:
+                (folder / filename).write_text(f"REGLE-{filename}", encoding="utf-8")
+            instruction = construire_instruction_systeme(folder)
+        texte = instruction["parts"][0]["text"]
+        self.assertIn("REGLE-constitution.md", texte)
+        self.assertIn("REGLE-decision_making.md", texte)
+        self.assertIn("confirmation explicite", texte)
+        self.assertIn("les lois, les autorisations réelles", texte)
+
+    def test_chargeur_signale_et_ignore_les_documents_manquants(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / CORE_DOCUMENTS[0]).write_text("Identité disponible", encoding="utf-8")
+            documents = charger_documents_fondamentaux(folder)
+        self.assertIn("Identité disponible", documents)
+        self.assertNotIn("constitution.md", documents)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import subprocess
+import re
+from pathlib import Path
 from typing import Any
 
 TIMEOUT_SECONDS = 60
@@ -100,6 +102,8 @@ def executer(args: list[str], ctx: Any) -> int:
             ctx.note("Usage: /git branch <nom>")
             return 1
         return _nouvelle_branche(args[1], ctx)
+    if action == "worktree":
+        return _worktree(args[1:], ctx)
 
     ctx.note(usage())
     return 1
@@ -110,12 +114,62 @@ def usage() -> str:
         "Commandes git disponibles :\n"
         "  /git status | /git diff | /git log | /git branches\n"
         "  /git explain <hash> | /git resume\n"
-        "  /git commit [message] | /git push | /git pull | /git branch <nom>"
+        "  /git commit [message] | /git push | /git pull | /git branch <nom>\n"
+        "  /git worktree list | add <branche> | remove <branche>"
     )
 
 
 # ── Inspection ─────────────────────────────────────────────────
 
+
+
+def _worktree(args: list[str], ctx: Any) -> int:
+    """Gestion prudente des worktrees isolés sous .darkcodex/worktrees/."""
+    if not args or args[0] == "list":
+        code, output = _git(ctx, "worktree", "list", "--porcelain")
+        if code != 0:
+            ctx.note(output)
+            return code
+        ctx.note(output or "Aucun worktree.")
+        return 0
+    action = args[0]
+    if len(args) < 2 or action not in {"add", "remove"}:
+        ctx.note("Usage : /git worktree list | add <branche> | remove <branche>")
+        return 1
+    branch = args[1]
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}", branch) or ".." in branch:
+        ctx.note("Nom de branche invalide.")
+        return 1
+    folder = Path(ctx.cwd) / ".darkcodex" / "worktrees"
+    path = folder / branch.replace("/", "__")
+    if action == "add":
+        if path.exists():
+            ctx.note(f"Le chemin existe déjà : {path}")
+            return 1
+        if not ctx.confirm_command(f"Créer un worktree isolé pour la branche {branch} ?"):
+            ctx.note("Création annulée.")
+            return 1
+        folder.mkdir(parents=True, exist_ok=True)
+        code, output = _git(ctx, "worktree", "add", "-b", branch, str(path))
+        ctx.note(output)
+        if code == 0:
+            ctx.note(f"Worktree créé : {path}")
+        return code
+    try:
+        resolved = path.resolve()
+        resolved.relative_to(folder.resolve())
+    except (OSError, ValueError):
+        ctx.note("Le worktree demandé sort du dossier dédié.")
+        return 1
+    if not path.exists():
+        ctx.note(f"Worktree introuvable : {path}")
+        return 1
+    if not ctx.confirm_always(f"Supprimer le worktree {path} ? Les fichiers non commités peuvent être perdus."):
+        ctx.note("Suppression annulée.")
+        return 1
+    code, output = _git(ctx, "worktree", "remove", str(path))
+    ctx.note(output)
+    return code
 
 def _inspecter(action: str, ctx: Any) -> int:
     commandes = {

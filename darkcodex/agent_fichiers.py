@@ -5,7 +5,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from . import historique
+from . import historique, policy
 
 
 TEXT_EXTENSIONS = {
@@ -420,8 +420,8 @@ def appliquer_fichier(cible: Path, contenu: str, ctx, action: str = "modificatio
     except ValueError:
         ctx.note(f"Chemin refusé : le fichier doit rester dans le projet ({racine}).")
         return False
-    if protected_path(cible) and not ctx.confirm_always(
-        f"{cible.name} est un fichier protégé. Modifier ou créer quand même ?"
+    if policy.fichier_sensible(cible) and not ctx.confirm_always(
+        f"CONFIRMATION EXPLICITE REQUISE — fichier sensible : {cible}. Modifier ou créer quand même ?"
     ):
         ctx.note(f"Fichier protégé, non modifié : {cible}")
         return False

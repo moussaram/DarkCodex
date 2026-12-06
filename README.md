@@ -179,3 +179,20 @@ Les routes de consultation du compte marchand sont protégées par le header `X-
 Ne configure jamais `SASPAY_ADMIN_TOKEN` avec la clé API SasPay. Les routes de retrait/payout ne sont pas exposées : elles déplacent des fonds et nécessitent une autorisation distincte ainsi qu'une IP whitelistée.
 
 Le catalogue actuel vend des packs de tokens à paiement unique. Les endpoints documentés SasPay consultés ne suffisent pas à confirmer la prise en charge d'un prélèvement récurrent automatique ; ne pas activer de renouvellement automatique avant confirmation du fournisseur.
+
+
+### Garde-fous comportementaux déterministes
+
+Le module `darkcodex.policy` classe les commandes et chemins sensibles avant
+leur exécution ou leur écriture. Les opérations à effet de bord (suppression,
+publication Git, élévation de privilèges, installation de logiciels, actions
+système, requêtes SQL destructives) exigent une confirmation explicite via
+`confirm_always`, même lorsque le mode sans friction est activé. Les fichiers
+d'identifiants, secrets et clés privées sont soumis à la même règle. Le
+démarrage de processus persistants et la découverte/l'ajout de serveurs MCP
+exigent également une confirmation. Les commandes de test, build et lecture
+restent compatibles avec l'autonomie lorsqu'elles ne correspondent à aucun
+critère sensible.
+
+Cette classification complète les refus absolus existants : elle ne rend pas
+autorisée une commande déjà interdite.

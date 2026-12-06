@@ -53,7 +53,9 @@ def demarrer(command: str, ctx: Any) -> int:
     if not command:
         ctx.note("Usage : /process start [commande]")
         return 2
-    if not ctx.confirm_command(f"Démarrer en arrière-plan : {command} ?"):
+    if not ctx.confirm_always(
+        f"CONFIRMATION EXPLICITE REQUISE — démarrer un processus persistant en arrière-plan : {command} ?"
+    ):
         ctx.note("Démarrage annulé.")
         return 1
     ident = uuid.uuid4().hex[:10]

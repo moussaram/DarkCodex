@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from . import agent_fichiers, agent_hooks
+from . import agent_fichiers, agent_hooks, policy
 
 TIMEOUT_SECONDS = 60
 MAX_CORRECTIONS = 3
@@ -223,7 +223,17 @@ def executer(commande: str, ctx: Any, corriger: bool = True) -> int:
         ctx.note(f"⛔ Commande refusée ({raison}) : {commande}")
         return 1
 
-    if not ctx.confirm_command(question_commande(ctx.mode)):
+    niveau, raison_confirmation = policy.classifier_commande(commande)
+    question = question_commande(ctx.mode)
+    if niveau == "sensible":
+        question = (
+            "CONFIRMATION EXPLICITE REQUISE — " + raison_confirmation
+            + "\\nCommande : " + commande
+        )
+        autorisee = ctx.confirm_always(question)
+    else:
+        autorisee = ctx.confirm_command(question)
+    if not autorisee:
         ctx.note("Commande annulée.")
         return 1
 

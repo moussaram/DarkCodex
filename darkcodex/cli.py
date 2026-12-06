@@ -2441,6 +2441,9 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
             servers = agent_mcp.lister(ctx.cwd)
             ctx.note("\\n".join(f"{name} → {command}" for name, command in servers) or "Aucun serveur MCP configuré.")
         elif sous == "add":
+            if not ctx.confirm_always("Enregistrer un serveur MCP dans la configuration utilisateur ? La commande sera exécutée lorsque le serveur sera utilisé."):
+                ctx.note("Ajout MCP annulé.")
+                return True
             try:
                 parts = shlex.split(arg)
                 if len(parts) < 2:
@@ -2450,6 +2453,9 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
             except (ValueError, json.JSONDecodeError) as exc:
                 ctx.note(str(exc))
         elif sous == "tools":
+            if not ctx.confirm_always(f"Lancer le serveur MCP « {arg} » pour découvrir ses outils ?"):
+                ctx.note("Découverte MCP annulée.")
+                return True
             try:
                 for tool in agent_mcp.outils(arg, ctx.cwd):
                     ctx.note(f"{tool.get('name', '?')} — {tool.get('description', '')}")

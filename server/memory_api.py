@@ -40,7 +40,7 @@ def _user(authorization: str | None) -> dict[str, Any]:
 def sync_memory(payload: MemorySyncIn, authorization: str | None = Header(None)) -> dict[str, Any]:
     session = _user(authorization)
     try:
-        counts = cloud_memory.push(str(session["user_id"]), payload.dict())
+        counts = cloud_memory.push(str(session["user_id"]), payload.model_dump() if hasattr(payload, "model_dump") else payload.dict())
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:

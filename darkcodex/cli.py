@@ -22,6 +22,7 @@ from . import (
     agent_debug,
     agent_engine,
     agent_subagents,
+    agent_workspace,
     agent_skills,
     agent_processes,
     agent_hooks,
@@ -2276,6 +2277,61 @@ def handle_agent_command(line: str, ctx: Ctx) -> bool:
             agent_skills.utiliser(nom, mission, ctx)
         else:
             ctx.note("Usage : /skills list | create [nom] | show [nom] | use [nom] [mission]")
+        return True
+
+    # ── Recherche et transactions de fichiers ──
+    if commande == "/search":
+        query = reste.strip()
+        glob = "*"
+        if " --glob " in query:
+            query, glob = query.rsplit(" --glob ", 1)
+            glob = glob.strip()
+        if not query:
+            ctx.note("Usage : /search [texte] [--glob motif]")
+        else:
+            try:
+                results = agent_workspace.rechercher(ctx.cwd, query, glob=glob)
+                ctx.note(f"{len(results)} résultat(s) pour « {query} » :")
+                for item in results:
+                    ctx.note(f"{item['path']}:{item['line']}: {item['text']}")
+                if not results:
+                    ctx.note("Aucune correspondance.")
+            except (ValueError, OSError) as exc:
+                ctx.note(f"Recherche impossible : {exc}")
+        return True
+
+    if commande == "/workspace":
+        action, _, args = reste.partition(" ")
+        parts = shlex.split(args)
+        try:
+            if action == "diff" and len(parts) == 2:
+                target, proposal_file = parts
+                source = (ctx.cwd / proposal_file).resolve()
+                source.relative_to(ctx.cwd.resolve())
+                if not agent_workspace._safe_text(source):
+                    raise ValueError("Le fichier de proposition est illisible ou protégé.")
+                proposal = agent_workspace.preparer_diff(
+                    ctx.cwd, target, source.read_text(encoding="utf-8")
+                )
+                ctx.note(f"Proposition {proposal['id']} — aucun fichier n'a encore été modifié.")
+                ctx.note(proposal["diff"] or "Aucun changement détecté.")
+                ctx.note(f"Appliquer : /workspace apply {proposal['id']}")
+            elif action == "apply" and len(parts) == 1:
+                if not ctx.confirm_always(f"Appliquer la transaction {parts[0]} ?"):
+                    ctx.note("Application annulée.")
+                else:
+                    path = agent_workspace.appliquer(ctx.cwd, parts[0])
+                    ctx.note(f"Modification appliquée : {path}")
+            elif action == "undo" and len(parts) == 1:
+                if not ctx.confirm_always(f"Annuler la transaction {parts[0]} ?"):
+                    ctx.note("Annulation refusée.")
+                else:
+                    path = agent_workspace.annuler(ctx.cwd, parts[0])
+                    ctx.note(f"Modification restaurée : {path}")
+            else:
+                ctx.note("Usage : /workspace diff [fichier-cible] [fichier-proposition] | apply [id] | undo [id]")
+        except (ValueError, OSError) as exc:
+            ctx.note(f"Transaction impossible : {exc}")
         return True
 
     # ── Sous-agents spécialisés ──

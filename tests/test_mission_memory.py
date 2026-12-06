@@ -56,6 +56,24 @@ class MissionMemoryTests(unittest.TestCase):
             self.assertIn("solution/validated", context)
             self.assertNotIn("error/observed", context)
 
+    def test_error_is_marked_resolved_after_successful_retry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            mission_memory.record_event(
+                root, "error", "observed", "Commande de test",
+                "La commande a échoué avec le code 1.",
+                task_id="task-1", step_id="step-2",
+            )
+            resolved = mission_memory.resolve_step_errors(
+                root, "task-1", "step-2", "La commande a réussi après correction.",
+                "Code de sortie 0.",
+            )
+            self.assertTrue(resolved)
+            self.assertTrue(any(
+                item["category"] == "error" and item["outcome"] == "resolved"
+                for item in mission_memory.recent(root)
+            ))
+
     def test_stats_group_categories(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

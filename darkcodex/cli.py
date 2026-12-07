@@ -1887,7 +1887,7 @@ def handle_nouvelles_commandes(line: str, cwd: Path, session: dict | None) -> bo
 
 def is_simple_greeting(text: str) -> bool:
     """Compatibilité : vrai uniquement pour une salutation sans autre intention."""
-    return classify_conversation_intent(text) == "greeting"
+    return classify_conversation_intent(text) in {"greeting", "small_talk"}
 
 
 def is_lightweight_conversation(text: str) -> bool:

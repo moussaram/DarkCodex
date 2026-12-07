@@ -663,6 +663,7 @@ PAGES = {
     "/fonctionnalites": "fonctionnalites.html",
     "/fonctionnement": "fonctionnement.html",
     "/apropos": "apropos.html",
+    "/formation": "formation.html",
 }
 
 

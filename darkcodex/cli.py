@@ -1732,8 +1732,7 @@ def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict)
         code, output = call_ai(prompt)
         print_reponse(output)
         if code == 0:
-            if not lightweight_conversation:
-                memory.remember_conversation(line, output)
+            memory.remember_conversation(line, output)
         # Les faits utiles sont enregistrés dans SQLite puis synchronisés au cloud.
         for fact in memory.detect_important_facts(line + "\n" + output):
             if not store.search_memories(fact, limit=1):

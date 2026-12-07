@@ -19,8 +19,7 @@ def _normalize(text: str) -> str:
 
 
 _AVAILABILITY_PATTERNS = (
-    r"\b(?:tu|vous) (?:es|etes) la\b",
-    r"\b(?:t|vous) es disponible\b",
+    r"\b(?:tu|t|vous) (?:es|etes) (?:la|disponible|dispo)\b",
     r"\btu es toujours la\b",
     r"\b(?:tu|vous) m entends\b",
     r"\b(?:on|nous) peut parler\b",

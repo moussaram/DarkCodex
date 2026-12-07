@@ -28,7 +28,7 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -690,14 +690,24 @@ def telecharger_photo_fondateur() -> FileResponse:
 
 
 @app.get("/telecharger-manuel-darkcodex", include_in_schema=False)
-def telecharger_manuel_darkcodex() -> FileResponse:
+def telecharger_manuel_darkcodex() -> Response:
+    """Télécharge le livre de formation complet au format PDF."""
     manuel = Path(__file__).resolve().parent.parent / "docs" / "MANUEL_COMPLET_FORMATION_DARKCODEX.md"
     if not manuel.is_file():
         raise HTTPException(status_code=404, detail="Manuel de formation introuvable.")
-    return FileResponse(
-        manuel,
-        media_type="text/markdown; charset=utf-8",
-        filename="MANUEL-COMPLET-FORMATION-DARKCODEX.md",
+    try:
+        try:
+            from .manual_pdf import generer_manuel_pdf
+        except ImportError:
+            from manual_pdf import generer_manuel_pdf  # type: ignore[no-redef]
+        contenu = generer_manuel_pdf(manuel.read_text(encoding="utf-8"))
+    except Exception as exc:
+        logger.exception("Génération du PDF de formation impossible.")
+        raise HTTPException(status_code=500, detail="Impossible de générer le manuel PDF.") from exc
+    return Response(
+        content=contenu,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="MANUEL-COMPLET-FORMATION-DARKCODEX.pdf"'},
     )
 
 

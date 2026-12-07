@@ -1882,6 +1882,18 @@ def handle_nouvelles_commandes(line: str, cwd: Path, session: dict | None) -> bo
     return True
 
 
+def is_simple_greeting(text: str) -> bool:
+    """Reconnaît un salut isolé pour éviter de charger des souvenirs hors sujet."""
+    normalized = re.sub(r"[\\s\\.,!?¡¿…]+", " ", str(text or "").strip().lower()).strip()
+    greetings = {
+        "salut", "bonjour", "bonsoir", "coucou", "hello", "hi", "hey",
+        "good morning", "good afternoon", "good evening",
+        "ça va", "comment ça va", "comment vas tu", "comment vas-tu",
+        "tu vas bien", "comment allez vous", "comment allez-vous",
+    }
+    return normalized in greetings
+
+
 def cmd_chat(args: argparse.Namespace) -> int:
     ensure_dotenv()  # C15
     config = load_config()
@@ -1904,7 +1916,6 @@ def cmd_chat(args: argparse.Namespace) -> int:
     print(BANNER)
     session = ensure_session(interactive=sys.stdin.isatty())
     ecrire_handshake(session or {})  # C13 : handshake rafraîchi à chaque démarrage
-    print(memory.startup_message())
     print(langues.format_startup())
     print_reponse(f"STATUS: ONLINE | ENGINE: {provider.upper()} | PATH: {cwd}")
     mode = statut_compte(session)
@@ -2121,22 +2132,30 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if not ok_cout:
             print(f"\n{C_RED}{message_cout}{C_END}\n")
             continue
-        # Synchronisation discrète avant génération : les messages d'un autre
-        # appareil sont intégrés à SQLite. Une panne cloud ne bloque pas le chat.
-        if session:
+        # Un salut isolé doit rester une interaction légère : aucun historique,
+        # souvenir, fichier de projet ni contexte personnel n'est injecté.
+        simple_greeting = is_simple_greeting(line)
+        if not simple_greeting:
+            # Synchronisation cloud uniquement pour une vraie demande.
             sync_ok, sync_info = sync_cloud_memory(session, cwd, store, session_id)
             if not sync_ok and os.environ.get("DARKCODEX_DEBUG_SYNC") == "1":
                 print(f"{C_YELLOW}[mémoire cloud] {sync_info}{C_END}")
-        # Capture l'historique AVANT d'insérer le message courant. On récupère
-        # les échanges du même dossier, même s'ils proviennent d'un lancement
-        # précédent du CLI : la continuité ne dépend donc pas du processus.
-        historique_chat = [
-            {"role": str(row["role"]), "content": str(row["content"])}
-            for row in store.recent_messages(cwd, limit=12)
-            if str(row["role"]) in {"user", "assistant"}
-        ]
-        store.add_message(session_id, "user", line)
-        context = build_context(cwd, store, config, include_files=bool(config.get("chat_include_files", True)), include_recent=not bool(session))
+            # L'historique est limité à la conversation cloud courante, déjà
+            # fusionnée dans cette session, jamais à tous les chats du même dossier.
+            historique_chat = [
+                {"role": str(row["role"]), "content": str(row["content"])}
+                for row in store.messages_session(session_id, limit=12)
+                if str(row["role"]) in {"user", "assistant"}
+            ]
+            store.add_message(session_id, "user", line)
+            context = build_context(
+                cwd, store, config,
+                include_files=bool(config.get("chat_include_files", True)),
+                include_recent=False,
+            )
+        else:
+            historique_chat = []
+            context = ""
         
         print(f"\n{C_MAGENTA}DarkCodex is processing request...{C_END}", end="\r")
         tokens_used = tokens_left = None
@@ -2144,7 +2163,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if session:
             code, output, data = server_answer(
                 session,
-                f"{context}\n\nUser request:\n{line}",
+                (f"{context}\n\nUser request:\n{line}" if context else line),
                 historique=historique_chat,
             )
             print(" " * 40, end="\r")  # Clear loader
@@ -2172,21 +2191,22 @@ def cmd_chat(args: argparse.Namespace) -> int:
                 cout.SESSION.ajouter_estimation(f"{context}{line}", output)
             print(" " * 40, end="\r")  # Clear loader
         
-        store.add_message(
-            session_id,
-            "assistant",
-            output,
-            json.dumps(
-                {
-                    "commande": "chat",
-                    "duree_secondes": round(time.time() - debut_reponse, 1),
-                    "tokens_utilises": tokens_used,
-                    "tokens_restants": tokens_left,
-                },
-                ensure_ascii=False,
-            ),
-        )
-        memory.remember_conversation(line, output)
+        if not simple_greeting:
+            store.add_message(
+                session_id,
+                "assistant",
+                output,
+                json.dumps(
+                    {
+                        "commande": "chat",
+                        "duree_secondes": round(time.time() - debut_reponse, 1),
+                        "tokens_utilises": tokens_used,
+                        "tokens_restants": tokens_left,
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+            memory.remember_conversation(line, output)
         
         # Display AI Response with a clear border/separator and animation
         print(f"{C_BOLD}{C_CYAN}┌─[ DarkCodex Response ]{C_END}")

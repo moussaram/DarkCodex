@@ -2193,21 +2193,22 @@ def cmd_chat(args: argparse.Namespace) -> int:
             print(" " * 40, end="\r")  # Clear loader
         
         store.add_message(
-                session_id,
-                "assistant",
-                output,
-                json.dumps(
-                    {
-                        "commande": "chat",
-                        "duree_secondes": round(time.time() - debut_reponse, 1),
-                        "tokens_utilises": tokens_used,
-                        "tokens_restants": tokens_left,
-                    },
-                    ensure_ascii=False,
-                ),
-            )
+            session_id,
+            "assistant",
+            output,
+            json.dumps(
+                {
+                    "commande": "chat",
+                    "duree_secondes": round(time.time() - debut_reponse, 1),
+                    "tokens_utilises": tokens_used,
+                    "tokens_restants": tokens_left,
+                },
+                ensure_ascii=False,
+            ),
+        )
+        if not lightweight_conversation:
             memory.remember_conversation(line, output)
-        
+
         # Display AI Response with a clear border/separator and animation
         print(f"{C_BOLD}{C_CYAN}┌─[ DarkCodex Response ]{C_END}")
         

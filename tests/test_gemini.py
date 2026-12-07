@@ -7,6 +7,26 @@ from server.gemini import (
     CORE_DOCUMENTS, _error_message, _history_contents,
     charger_documents_fondamentaux, construire_instruction_systeme,
 )
+from darkcodex.intent import classify_conversation_intent
+
+
+class ConversationalIntentTests(unittest.TestCase):
+    def test_recognizes_informal_availability_questions(self):
+        for phrase in ("pote tu es là ?", "T'es dispo ?", "Tu m'entends ?", "On peut parler ?"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(classify_conversation_intent(phrase), "availability_check")
+
+    def test_greeting_plus_real_request_is_not_downgraded(self):
+        self.assertEqual(
+            classify_conversation_intent("Salut, aide-moi à corriger mon code"),
+            "task",
+        )
+
+    def test_system_instruction_targets_availability_check(self):
+        instruction = construire_instruction_systeme(intent="availability_check")
+        texte = instruction["parts"][0]["text"]
+        self.assertIn("QUESTION DE DISPONIBILITÉ", texte)
+        self.assertIn("formule d'accueil générique", texte)
 
 
 class GeminiErrorHandlingTests(unittest.TestCase):

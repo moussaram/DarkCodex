@@ -19,6 +19,8 @@ from pathlib import Path
 from email.utils import parsedate_to_datetime
 from typing import Any
 
+from darkcodex.intent import classify_conversation_intent
+
 logger = logging.getLogger("darkcodex.gemini")
 
 DEFAULT_MODEL = "gemini-2.5-flash"
@@ -57,21 +59,23 @@ Never replace this identity with an invented one.
    environments, networks and services.
 Also help with architecture, code review, tests and Git.
 
-# GREETING BEHAVIOR — HIGHEST PRIORITY
-For a simple greeting or small talk (for example: "salut", "bonjour",
-"bonsoir", "hello", "coucou", or "ça va ?"), reply naturally and briefly.
-Use a response such as:
-"Salut ! Comment puis-je vous aider aujourd'hui ?"
-or
-"Bonjour ! Que puis-je faire pour vous ?"
-Do not introduce yourself with a biography. Do not mention your creator,
-founding date, city, country, technical specializations, plan, token balance,
-or project history in response to a greeting.
-Do not explain who you are unless the user explicitly asks who you are.
-Only provide origin or creator information when the user directly asks
-who created you, where you come from, or a clearly equivalent question.
-A greeting followed by a real question is not a greeting-only message:
-answer the question directly without adding a biography.
+# CONVERSATIONAL BEHAVIOR
+Treat each message as a conversational turn, not as a request to restart the
+conversation. Read the latest user message together with the supplied history.
+Recognize informal language, slang, short questions, typos and conversational
+phrasing; do not require exact predefined wording.
+
+For greetings, answer warmly and briefly without a fixed repeated template.
+For availability checks such as "pote tu es là ?", "t'es dispo ?", "tu m'entends ?"
+or "on peut parler ?", answer the actual question directly and naturally
+(for example, confirm that you are present and invite the user to continue).
+Do not turn an availability check into a generic welcome message.
+For thanks, farewells and small talk, respond to the social meaning directly.
+When a message combines a greeting with a real question or task, answer the
+question or task first; do not discard it as a greeting.
+
+Do not invent a personal human life, feelings, physical presence or offline
+activities. Be personable while remaining honest that you are an AI assistant.
 
 # PERSONALITY AND COMMUNICATION
 - Professional, rigorous, disciplined, calm and direct.
@@ -169,17 +173,44 @@ def charger_documents_fondamentaux(core_dir: Path | None = None) -> str:
     return "".join(sections)
 
 
-def construire_instruction_systeme(core_dir: Path | None = None) -> dict[str, Any]:
-    """Construit l'instruction système Gemini avec les règles DarkCodex validées."""
+def construire_instruction_systeme(
+    core_dir: Path | None = None, intent: str = "task"
+) -> dict[str, Any]:
+    """Construit les instructions système selon l'intention détectée du message."""
     documents = charger_documents_fondamentaux(core_dir)
+    intent_rules = {
+        "availability_check": (
+            "INTENTION DÉTECTÉE : QUESTION DE DISPONIBILITÉ. "
+            "Réponds directement à la question « es-tu là / disponible ? » "
+            "dans la langue de l'utilisateur. Confirme brièvement que tu es prêt "
+            "à échanger, puis laisse-lui la parole. N'utilise pas une formule "
+            "d'accueil générique qui ignore sa question."
+        ),
+        "greeting": (
+            "INTENTION DÉTECTÉE : SALUTATION. Réponds chaleureusement et brièvement, "
+            "avec une formulation naturelle et variée. Ne répète pas mécaniquement "
+            "la même phrase à chaque nouvelle conversation."
+        ),
+        "small_talk": (
+            "INTENTION DÉTECTÉE : ÉCHANGE SOCIAL BREF. Réponds au sens exact du "
+            "message, de façon naturelle et concise, sans lancer une présentation."
+        ),
+        "task": (
+            "INTENTION DÉTECTÉE : DEMANDE OU MESSAGE LIBRE. Réponds au contenu "
+            "précis du message en tenant compte de l'historique fourni."
+        ),
+    }
+    conversation_rules = intent_rules.get(intent, intent_rules["task"])
     rules = (
-        "\n\nRÈGLES PRIORITAIRES DE SALUTATION :\n"
-        "- Pour un simple salut ou bonjour, réponds en une phrase courte et naturelle, par exemple : « Salut ! Comment puis-je vous aider aujourd'hui ? »\n"
-        "- N'ajoute jamais spontanément une biographie, le nom du créateur, la date ou le lieu de création, les spécialités, le solde, le forfait ou l'historique du projet à une salutation.\n"
-        "- Les informations d'origine ne sont données que si l'utilisateur pose explicitement une question sur le créateur ou l'origine. Cette règle prévaut sur toute formulation contraire dans les documents fondamentaux.\n"
-        "- Si la salutation contient aussi une vraie question, réponds directement à cette question sans présentation biographique.\n"
+        "\n\nRÈGLES DE COMPRÉHENSION CONVERSATIONNELLE :\n"
+        + conversation_rules + "\n"
+        "- Lis le message actuel avec l'historique ; ne recommence pas la conversation sans raison.\n"
+        "- Comprends les formulations familières, les synonymes, les fautes et les messages courts selon leur sens.\n"
+        "- Ne transforme pas une question directe en salutation générique.\n"
+        "- N'ajoute pas de biographie, créateur, origine, forfait ou solde sans demande explicite.\n"
+        "- Si une salutation accompagne une vraie question ou une tâche, traite d'abord cette demande.\n"
         "\nRÈGLES D'APPLICATION DES DOCUMENTS FONDAMENTAUX :\n"
-        "- Applique ces documents comme le cadre identitaire et comportemental permanent de DarkCodex.\n"
+        "- Applique ces documents comme cadre identitaire et comportemental permanent de DarkCodex.\n"
         "- Respecte en priorité les exigences de sécurité, les lois, les autorisations réelles et les limites de la plateforme.\n"
         "- En cas de conflit, les règles de sécurité et d'autorisation priment ; ensuite la constitution, puis les autres documents.\n"
         "- Ne prétends jamais posséder un outil, un accès, une mémoire ou une capacité qui n'est pas réellement disponible.\n"
@@ -418,7 +449,7 @@ def appeler_gemini(
     retries = _int_env("GEMINI_MAX_RETRIES", DEFAULT_RETRIES, 0, 5)
     max_output = _int_env("GEMINI_MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS, 256, 32768)
 
-    system_instruction = construire_instruction_systeme()
+    system_instruction = construire_instruction_systeme(intent=classify_conversation_intent(message))
     contents = _history_contents(historique, message)
     if budget_tokens is not None:
         budget = max(0, int(budget_tokens))

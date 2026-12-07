@@ -199,3 +199,33 @@ button.secondaire, .bouton.secondaire { background:transparent; color:#fff; bord
   .workflow li { grid-template-columns:48px 1fr; gap:10px; }
   .workflow-num { font-size:1.35rem; }
 }
+
+
+/* Formation DarkCodex */
+.formation-main { max-width:1080px; }
+.formation-founder { max-width:850px; margin:0 auto 58px; padding:28px; border:1px solid #383838; border-left:4px solid #ed1c24; border-radius:14px; background:#101010; }
+.formation-founder h2 { color:#fff; font-size:clamp(1.8rem,5vw,2.6rem); margin:8px 0; }
+.formation-founder p { color:#aaa; line-height:1.8; }
+.formation-section-head { max-width:760px; margin:0 auto 28px; text-align:center; }
+.formation-section-head h2 { font-size:clamp(1.5rem,4vw,2.4rem); }
+.formation-section-head p { color:#999; }
+.formation-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.formation-module { display:flex; gap:15px; padding:19px; border:1px solid #2d2d2d; border-radius:12px; background:#101010; }
+.formation-module>span { color:#ed1c24; font-weight:900; font-size:1.25rem; }
+.formation-module h3 { color:#fff; font-size:1rem; margin:0 0 7px; }
+.formation-module p { color:#999; font-size:.9rem; line-height:1.6; margin:0; }
+.formation-cta { margin:58px 0 24px; padding:34px 22px; text-align:center; border:1px solid #383838; border-radius:15px; background:#101010; }
+.formation-cta h2 { color:#fff; }
+.formation-cta p { color:#aaa; }
+.formation-note { color:#777; font-size:.8rem; text-align:center; margin:24px 0; }
+@media(max-width:650px) { .formation-grid { grid-template-columns:1fr; } .formation-founder { padding:21px; } }
+@media print {
+  body { background:#fff !important; color:#111 !important; }
+  .entete,.pied,.formation-print,.actions { display:none !important; }
+  .formation-main { max-width:none; padding:0; }
+  .formation-founder,.formation-module,.formation-cta { background:#fff !important; color:#111 !important; border-color:#bbb !important; break-inside:avoid; }
+  .formation-founder p,.formation-module p,.formation-cta p,.formation-note { color:#333 !important; }
+  .formation-module h3,.formation-founder h2,.formation-cta h2 { color:#111 !important; }
+  .mot-rouge,.sur-titre,.formation-module>span { color:#c40018 !important; }
+  a { color:#111 !important; text-decoration:none !important; }
+}

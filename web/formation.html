@@ -20,18 +20,26 @@
     <span class="sur-titre">CENTRE DE FORMATION OFFICIEL</span>
     <h1><span class="mot-blanc">DARK</span><span class="mot-rouge">CODEX</span><br>Maîtrisez votre assistant IA.</h1>
     <p class="accroche">Un parcours complet, progressif et pratique pour apprendre à utiliser DarkCodex sur Android, Termux, Linux et Windows.</p>
-    <button class="bouton formation-print" id="print-formation" type="button">↓ Télécharger / Imprimer la formation en PDF</button>
-    <p class="doux petit">Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » pour conserver le manuel.</p>
+    <a class="bouton formation-print" href="#presentation-fondateur">Découvrir le fondateur</a>
+    <a class="bouton secondaire formation-download" href="#programme">Voir le programme de formation</a>
   </header>
 
-  <section class="formation-founder">
-    <span class="sur-titre">LE FONDATEUR</span>
-    <h2>MOUSSA RAM</h2>
-    <p>MOUSSA RAM est le fondateur et le créateur initial de DarkCodex. Le projet a été créé en 2026 à Parakou, au Bénin. Il est à l’origine de sa conception, de son identité et de son orientation fondamentale.</p>
-    <p>DarkCodex a pour mission d’accompagner les développeurs dans la conception, la programmation, le débogage, les tests, la sécurisation et l’amélioration de leurs logiciels.</p>
+  <section class="formation-founder" id="presentation-fondateur">
+    <div class="formation-founder-photo">
+      <img src="https://raw.githubusercontent.com/moussaram/DarkCodex/main/core/file_00000000c40082109570725580059912.png" alt="Portrait de MOUSSA RAM, fondateur et créateur de DarkCodex" loading="lazy">
+    </div>
+    <div class="formation-founder-bio">
+      <span class="sur-titre">FONDATEUR & CRÉATEUR DE DARKCODEX</span>
+      <h2>MOUSSA RAM</h2>
+      <p class="formation-founder-location">Parakou, Bénin · Création de DarkCodex en 2026</p>
+      <p>Je suis MOUSSA RAM, fondateur et créateur initial de DarkCodex. J’ai imaginé ce projet avec l’ambition de construire une intelligence artificielle principalement spécialisée dans l’informatique et le développement logiciel.</p>
+      <p>À travers DarkCodex, mon objectif est de mettre à la disposition des développeurs un assistant capable de les accompagner dans la programmation, le débogage, le hacking, l’administration système et la réalisation concrète de leurs projets.</p>
+      <p>Cette formation a été conçue pour permettre à chaque utilisateur de découvrir l’outil, de comprendre ses commandes et de progresser étape par étape vers une utilisation maîtrisée.</p>
+      <p class="formation-signature">MOUSSA RAM <span>— Fondateur de DarkCodex</span></p>
+    </div>
   </section>
 
-  <section class="formation-content">
+  <section class="formation-content" id="programme">
     <header class="formation-section-head">
       <span class="sur-titre">LE PROGRAMME</span>
       <h2>Un apprentissage de débutant à utilisateur avancé.</h2>
@@ -62,9 +70,11 @@
     <h2>Apprenez. Pratiquez. Vérifiez. Progressez.</h2>
     <p>Suivez les modules dans l’ordre, réalisez les exercices dans un projet de test et utilisez /help pour retrouver les commandes de votre version.</p>
     <div class="actions">
-      <a class="bouton" href="/installation">Installer DarkCodex</a>
+      <button class="bouton formation-print" id="print-formation" type="button">↓ Télécharger la formation en PDF</button>
+      <a class="bouton secondaire" href="/installation">Installer DarkCodex</a>
       <a class="bouton secondaire" href="/utilisation">Guide d’utilisation en ligne</a>
     </div>
+    <p class="doux petit">Pour télécharger : ouvrez la fenêtre d’impression puis choisissez « Enregistrer au format PDF ».</p>
   </section>
   <p class="formation-note">Document de formation DarkCodex · Présenté par MOUSSA RAM, fondateur et créateur · Parakou, Bénin · 2026. Les fonctionnalités peuvent évoluer ; vérifiez toujours les commandes disponibles dans votre version avec /help.</p>
 </main>

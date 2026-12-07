@@ -285,3 +285,22 @@ button.secondaire, .bouton.secondaire { background:transparent; color:#fff; bord
   .founder-portrait img { width:min(100%,220px); max-height:290px; }
   .founder-biography { text-align:left; }
 }
+
+/* Réseaux sociaux du fondateur */
+.founder-follow-cta { width:min(100%,260px); text-align:center; }
+.founder-socials { max-width:900px; margin:48px auto 0; padding:clamp(22px,4vw,34px); border:1px solid #303030; border-radius:16px; background:#101010; }
+.founder-socials-heading { text-align:center; margin-bottom:24px; }
+.founder-socials-heading h2 { margin:8px 0; color:#fff; font-size:clamp(1.6rem,4vw,2.2rem); }
+.founder-socials-heading p { color:#aaa; margin:0; }
+.founder-social-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.founder-social-link { display:flex; align-items:center; gap:12px; min-width:0; padding:16px 14px; color:#fff; text-decoration:none; border:1px solid #333; border-radius:12px; background:#090909; transition:transform .2s,border-color .2s; }
+.founder-social-link:hover { transform:translateY(-3px); border-color:#ed1c24; }
+.founder-social-icon { display:flex; flex:0 0 42px; width:42px; height:42px; align-items:center; justify-content:center; border-radius:12px; background:#191919; color:#fff; font-size:1.5rem; font-weight:900; }
+.founder-social-link.facebook .founder-social-icon { background:#1877f2; }
+.founder-social-link.tiktok .founder-social-icon { background:#171717; text-shadow:2px 1px #ee1d52,-2px -1px #69c9d0; }
+.founder-social-link.youtube .founder-social-icon { background:#e62117; font-size:1.1rem; }
+.founder-social-link strong,.founder-social-link small { display:block; }
+.founder-social-link strong { font-size:.98rem; }
+.founder-social-link small { color:#aaa; font-size:.76rem; line-height:1.35; margin-top:3px; }
+.founder-social-arrow { margin-left:auto; color:#ed1c24; font-size:1.15rem; }
+@media(max-width:700px) { .founder-social-list { grid-template-columns:1fr; } .founder-social-link { padding:14px; } }

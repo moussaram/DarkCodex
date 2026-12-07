@@ -33,6 +33,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+CORE_DIR = Path(__file__).resolve().parent.parent / "core"
+PHOTO_FONDATEUR = CORE_DIR / "file_00000000c40082109570725580059912.png"
 
 
 def _load_env(path: Path | None = None) -> None:
@@ -664,7 +666,26 @@ PAGES = {
     "/fonctionnement": "fonctionnement.html",
     "/apropos": "apropos.html",
     "/formation": "formation.html",
+    "/fondateur": "fondateur.html",
 }
+
+
+@app.get("/media/fondateur", include_in_schema=False)
+def media_photo_fondateur() -> FileResponse:
+    if not PHOTO_FONDATEUR.is_file():
+        raise HTTPException(status_code=404, detail="Photo du fondateur introuvable.")
+    return FileResponse(PHOTO_FONDATEUR, media_type="image/png")
+
+
+@app.get("/telecharger-photo-fondateur", include_in_schema=False)
+def telecharger_photo_fondateur() -> FileResponse:
+    if not PHOTO_FONDATEUR.is_file():
+        raise HTTPException(status_code=404, detail="Photo du fondateur introuvable.")
+    return FileResponse(
+        PHOTO_FONDATEUR,
+        media_type="image/png",
+        filename="MOUSSA-RAM-fondateur-DarkCodex.png",
+    )
 
 
 def _servir_page(nom_fichier: str) -> HTMLResponse:
@@ -672,6 +693,9 @@ def _servir_page(nom_fichier: str) -> HTMLResponse:
     if not page.exists():
         raise HTTPException(status_code=404, detail="Page introuvable.")
     html = page.read_text(encoding="utf-8")
+    # Force le rechargement des ressources partagées après une mise à jour du design.
+    html = html.replace('/static/site.css"', '/static/site.css?v=20261207-3"')
+    html = html.replace('/static/nav.js"', '/static/nav.js?v=20261207-3"')
     # Menu, pied de page et style communs : ajoutés si la page ne les charge pas déjà.
     if "/static/nav.js" not in html:
         html = html.replace("</head>", '  <script src="/static/nav.js" defer></script>\n</head>', 1)

@@ -10,6 +10,7 @@
     ["/abonnements", "Tarifs", "◇"],
     ["/faq", "FAQ", "?"],
     ["/formation", "Formation", "▣"],
+    ["/fondateur", "Fondateur", "◆"],
     ["/apropos", "À propos", "◈"]
   ];
   var chemin = location.pathname.replace(/\/+$/, "") || "/";
@@ -75,7 +76,7 @@
     identity.append(node("strong", "footer-brand", "DARKCODEX"), node("p", "", "Assistant IA de développement logiciel."));
     var explore = node("div", "");
     explore.append(node("h4", "", "Explorer"));
-    [["/fonctionnalites","Fonctionnalités"],["/fonctionnement","Fonctionnement"],["/apropos","À propos"]].forEach(function(x){var a=node("a","",x[1]);a.href=x[0];explore.append(a);});
+    [["/fonctionnalites","Fonctionnalités"],["/fonctionnement","Fonctionnement"],["/formation","Formation"],["/fondateur","Fondateur"],["/apropos","À propos"]].forEach(function(x){var a=node("a","",x[1]);a.href=x[0];explore.append(a);});
     var help = node("div", "");
     help.append(node("h4", "", "Ressources"));
     [["/installation","Installation"],["/utilisation","Guide d'utilisation"],["/faq","FAQ"],["/statut","État du service"]].forEach(function(x){var a=node("a","",x[1]);a.href=x[0];help.append(a);});

@@ -767,7 +767,7 @@ class DotenvTests(unittest.TestCase):
 
 class SalutationsEtContexteTests(unittest.TestCase):
     def test_salutations_isolees_ne_chargent_pas_le_contexte(self):
-        for texte in ("Salut", "Bonjour !", "BONSOIR...", "Hello", "Hi", "Ça va ?"):
+        for texte in ("Salut", "Bonjour !", "BONSOIR...", "Hello", "Hi"):
             with self.subTest(texte=texte):
                 self.assertTrue(cli.is_simple_greeting(texte))
 
@@ -780,6 +780,12 @@ class SalutationsEtContexteTests(unittest.TestCase):
         ):
             with self.subTest(texte=texte):
                 self.assertFalse(cli.is_simple_greeting(texte))
+
+    def test_question_de_disponibilite_reste_legere_et_garde_son_intention(self):
+        self.assertFalse(cli.is_simple_greeting("pote tu es là ?"))
+        self.assertTrue(cli.is_lightweight_conversation("pote tu es là ?"))
+        self.assertTrue(cli.is_lightweight_conversation("T'es dispo ?"))
+        self.assertFalse(cli.is_lightweight_conversation("Salut, reprenons le projet DarkCodex"))
 
     def test_demarrage_ne_revele_plus_automatiquement_le_contexte_projet(self):
         source = (SRC / "cli.py").read_text(encoding="utf-8")

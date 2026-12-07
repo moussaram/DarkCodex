@@ -42,6 +42,7 @@ from . import (
     voix,
 )
 from .fsutil import atomic_write_text
+from .intent import classify_conversation_intent
 
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
@@ -1731,7 +1732,8 @@ def handle_file_agent_command(line: str, cwd: Path, provider: str, config: dict)
         code, output = call_ai(prompt)
         print_reponse(output)
         if code == 0:
-            memory.remember_conversation(line, output)
+            if not lightweight_conversation:
+                memory.remember_conversation(line, output)
         # Les faits utiles sont enregistrés dans SQLite puis synchronisés au cloud.
         for fact in memory.detect_important_facts(line + "\n" + output):
             if not store.search_memories(fact, limit=1):
@@ -1884,15 +1886,15 @@ def handle_nouvelles_commandes(line: str, cwd: Path, session: dict | None) -> bo
 
 
 def is_simple_greeting(text: str) -> bool:
-    """Reconnaît un salut isolé pour éviter de charger des souvenirs hors sujet."""
-    normalized = re.sub(r"[\s\.,!?¡¿…]+", " ", str(text or "").strip().lower()).strip()
-    greetings = {
-        "salut", "bonjour", "bonsoir", "coucou", "hello", "hi", "hey",
-        "good morning", "good afternoon", "good evening",
-        "ça va", "comment ça va", "comment vas tu", "comment vas-tu",
-        "tu vas bien", "comment allez vous", "comment allez-vous",
+    """Compatibilité : vrai uniquement pour une salutation sans autre intention."""
+    return classify_conversation_intent(text) == "greeting"
+
+
+def is_lightweight_conversation(text: str) -> bool:
+    """Identifie les échanges sociaux qui ne nécessitent pas le contexte du projet."""
+    return classify_conversation_intent(text) in {
+        "greeting", "availability_check", "small_talk",
     }
-    return normalized in greetings
 
 
 def cmd_chat(args: argparse.Namespace) -> int:
@@ -2133,31 +2135,28 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if not ok_cout:
             print(f"\n{C_RED}{message_cout}{C_END}\n")
             continue
-        # Un salut isolé doit rester une interaction légère : aucun historique,
-        # souvenir, fichier de projet ni contexte personnel n'est injecté.
-        simple_greeting = is_simple_greeting(line)
-        if not simple_greeting:
-            # Synchronisation cloud uniquement pour une vraie demande.
-            sync_ok, sync_info = sync_cloud_memory(session, cwd, store, session_id)
-            if not sync_ok and os.environ.get("DARKCODEX_DEBUG_SYNC") == "1":
-                print(f"{C_YELLOW}[mémoire cloud] {sync_info}{C_END}")
-            # L'historique est limité à la conversation cloud courante, déjà
-            # fusionnée dans cette session, jamais à tous les chats du même dossier.
-            historique_chat = [
-                {"role": str(row["role"]), "content": str(row["content"])}
-                for row in store.messages_session(session_id, limit=12)
-                if str(row["role"]) in {"user", "assistant"}
-            ]
-            store.add_message(session_id, "user", line)
+        # Les échanges sociaux restent légers : pas de fichiers, souvenirs ni
+        # contexte projet. On conserve toutefois l'historique conversationnel
+        # récent afin que DarkCodex ne reparte pas de zéro à chaque message.
+        lightweight_conversation = is_lightweight_conversation(line)
+        sync_ok, sync_info = sync_cloud_memory(session, cwd, store, session_id)
+        if not sync_ok and os.environ.get("DARKCODEX_DEBUG_SYNC") == "1":
+            print(f"{C_YELLOW}[mémoire cloud] {sync_info}{C_END}")
+        historique_chat = [
+            {"role": str(row["role"]), "content": str(row["content"])}
+            for row in store.messages_session(session_id, limit=12)
+            if str(row["role"]) in {"user", "assistant"}
+        ]
+        store.add_message(session_id, "user", line)
+        if lightweight_conversation:
+            context = ""
+        else:
             context = build_context(
                 cwd, store, config,
                 include_files=bool(config.get("chat_include_files", True)),
                 include_recent=False,
                 include_memories=bool(config.get("chat_include_memories", False)),
             )
-        else:
-            historique_chat = []
-            context = ""
         
         print(f"\n{C_MAGENTA}DarkCodex is processing request...{C_END}", end="\r")
         tokens_used = tokens_left = None
@@ -2193,8 +2192,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
                 cout.SESSION.ajouter_estimation(f"{context}{line}", output)
             print(" " * 40, end="\r")  # Clear loader
         
-        if not simple_greeting:
-            store.add_message(
+        store.add_message(
                 session_id,
                 "assistant",
                 output,

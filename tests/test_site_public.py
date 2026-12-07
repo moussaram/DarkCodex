@@ -24,6 +24,7 @@ PAGES_PUBLIQUES = [
     "/compte",
     "/device",
     "/paiement/retour",
+    "/formation",
 ]
 
 
@@ -52,6 +53,19 @@ class SitePublicTests(unittest.TestCase):
         for chemin in PAGES_PUBLIQUES:
             reponse = self.client.get(chemin)
             self.assertEqual(reponse.text.count("/static/nav.js"), 1, chemin)
+
+    def test_manuel_de_formation_est_un_vrai_pdf(self):
+        reponse = self.client.get("/telecharger-manuel-darkcodex")
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.headers["content-type"], "application/pdf")
+        self.assertIn(".pdf", reponse.headers.get("content-disposition", "").lower())
+        self.assertTrue(reponse.content.startswith(b"%PDF-"))
+
+    def test_page_formation_annonce_un_telechargement_pdf(self):
+        reponse = self.client.get("/formation")
+        self.assertEqual(reponse.status_code, 200)
+        self.assertIn("Télécharger le livre de formation (PDF)", reponse.text)
+        self.assertIn("Télécharger le livre complet en PDF", reponse.text)
 
     def test_la_page_tarifs_est_publique(self):
         reponse = self.client.get("/abonnements")

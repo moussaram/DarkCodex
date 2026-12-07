@@ -532,7 +532,7 @@ def _redact(text: str, *, in_file: bool = False) -> str:
     return text
 
 
-def build_context(cwd: Path, store: Store, config: dict, include_files: bool = True, include_recent: bool = True) -> str:
+def build_context(cwd: Path, store: Store, config: dict, include_files: bool = True, include_recent: bool = True, include_memories: bool = True) -> str:
     parts = [f"Working directory: {cwd}"]
     regles = load_agents_rules(cwd)
     if regles:
@@ -548,11 +548,12 @@ def build_context(cwd: Path, store: Store, config: dict, include_files: bool = T
         parts.append("Project context:")
         parts.append(_redact(contexte))
 
-    memories = store.search_memories(limit=8)
-    if memories:
-        parts.append("Relevant saved memory:")
-        for mem in memories:
-            parts.append(f"- {mem['key']}: {_redact(str(mem['value']))} [{mem['tags']}]")
+    if include_memories:
+        memories = store.search_memories(limit=8)
+        if memories:
+            parts.append("Relevant saved memory:")
+            for mem in memories:
+                parts.append(f"- {mem['key']}: {_redact(str(mem['value']))} [{mem['tags']}]")
     if include_recent:
         recent = store.recent_messages(cwd)
         if recent:
@@ -1884,7 +1885,7 @@ def handle_nouvelles_commandes(line: str, cwd: Path, session: dict | None) -> bo
 
 def is_simple_greeting(text: str) -> bool:
     """Reconnaît un salut isolé pour éviter de charger des souvenirs hors sujet."""
-    normalized = re.sub(r"[\\s\\.,!?¡¿…]+", " ", str(text or "").strip().lower()).strip()
+    normalized = re.sub(r"[\s\.,!?¡¿…]+", " ", str(text or "").strip().lower()).strip()
     greetings = {
         "salut", "bonjour", "bonsoir", "coucou", "hello", "hi", "hey",
         "good morning", "good afternoon", "good evening",
@@ -2152,6 +2153,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
                 cwd, store, config,
                 include_files=bool(config.get("chat_include_files", True)),
                 include_recent=False,
+                include_memories=bool(config.get("chat_include_memories", False)),
             )
         else:
             historique_chat = []

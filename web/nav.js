@@ -1,76 +1,108 @@
-// En-tête, pied de page et bouton « Copier » partagés par toutes les pages du site.
+// Navigation multipage commune à toutes les pages DarkCodex.
 (function () {
+  "use strict";
   var liens = [
-    ["/", "Accueil"],
-    ["/installation", "Installation"],
-    ["/utilisation", "Utilisation"],
-    ["/abonnements", "Tarifs"],
-    ["/faq", "FAQ"],
+    ["/", "Accueil", "⌂"],
+    ["/fonctionnalites", "Fonctionnalités", "⌘"],
+    ["/fonctionnement", "Fonctionnement", "⚡"],
+    ["/installation", "Installation", "⇩"],
+    ["/utilisation", "Guide", "▤"],
+    ["/abonnements", "Tarifs", "◇"],
+    ["/faq", "FAQ", "?"],
+    ["/apropos", "À propos", "◈"]
   ];
   var chemin = location.pathname.replace(/\/+$/, "") || "/";
-
-  function el(balise, classe, html) {
-    var e = document.createElement(balise);
-    if (classe) e.className = classe;
-    if (html !== undefined) e.innerHTML = html;
-    return e;
+  function node(tag, cls, value) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (value !== undefined) el.textContent = value;
+    return el;
   }
-
   function construire() {
-    var entete = el("header", "entete");
-    var dedans = el("div", "entete-in");
-    dedans.appendChild(el("a", "logo", "Dark<b>Codex</b>")).href = "/";
-
-    var burger = el("button", "burger", "☰");
-    burger.type = "button";
-    burger.setAttribute("aria-label", "Menu");
-    var menu = el("nav", "menu");
-    liens.forEach(function (l) {
-      var a = el("a", l[0] === chemin ? "actif" : "", l[1]);
-      a.href = l[0];
+    var header = node("header", "entete");
+    var inner = node("div", "entete-in");
+    var brand = node("a", "logo", "");
+    brand.href = "/";
+    brand.setAttribute("aria-label", "DarkCodex — Accueil");
+    var dark = node("span", "logo-dark", "DARK");
+    var codex = node("span", "logo-codex", "CODEX");
+    brand.append(dark, codex);
+    var toggle = node("button", "burger", "☰");
+    toggle.type = "button";
+    toggle.setAttribute("aria-label", "Ouvrir le menu");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", "navigation-principale");
+    var menu = node("nav", "menu");
+    menu.id = "navigation-principale";
+    menu.setAttribute("aria-label", "Navigation principale");
+    liens.forEach(function (item) {
+      var a = node("a", item[0] === chemin ? "actif" : "");
+      a.href = item[0];
+      if (item[0] === chemin) a.setAttribute("aria-current", "page");
+      var icon = node("span", "menu-icone", item[2]);
+      icon.setAttribute("aria-hidden", "true");
+      var label = node("span", "menu-label", item[1]);
+      a.append(icon, label);
       menu.appendChild(a);
     });
-    var compte = el("a", chemin === "/compte" ? "actif" : "", "Mon compte");
-    compte.href = "/compte";
-    var connexion = el("a", "cta", "Se connecter");
-    connexion.href = "/connexion";
-    menu.appendChild(compte);
-    menu.appendChild(connexion);
-    burger.addEventListener("click", function () { menu.classList.toggle("ouvert"); });
-
-    dedans.appendChild(burger);
-    dedans.appendChild(menu);
-    entete.appendChild(dedans);
-    document.body.insertBefore(entete, document.body.firstChild);
-
-    var pied = el("footer", "pied");
-    pied.innerHTML =
-      '<div class="pied-in">' +
-      '<div><h4>DarkCodex</h4><span>Assistant IA de codage dans votre terminal.</span></div>' +
-      '<div><h4>Découvrir</h4><a href="/">Présentation</a><a href="/abonnements">Tarifs</a><a href="/faq">Questions fréquentes</a></div>' +
-      '<div><h4>Guides</h4><a href="/installation">Installation</a><a href="/utilisation">Utilisation</a><a href="/device">Lier un terminal</a></div>' +
-      '<div><h4>Compte</h4><a href="/connexion">Connexion</a><a href="/compte">Mon compte</a><a href="/statut">État du service</a></div>' +
-      '<div class="bas">© ' + new Date().getFullYear() + ' DarkCodex · <a style="display:inline" href="/legal">Conditions et confidentialité</a></div>' +
-      "</div>";
-    document.body.appendChild(pied);
+    var account = node("a", chemin === "/compte" ? "actif" : "");
+    account.href = "/compte";
+    account.append(node("span", "menu-icone", "◉"), node("span", "menu-label", "Mon compte"));
+    menu.appendChild(account);
+    var login = node("a", "cta");
+    login.href = "/connexion";
+    login.append(node("span", "menu-icone", "↗"), node("span", "menu-label", "Connexion"));
+    menu.appendChild(login);
+    toggle.addEventListener("click", function () {
+      var open = menu.classList.toggle("ouvert");
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = open ? "×" : "☰";
+    });
+    menu.addEventListener("click", function (event) {
+      if (event.target.closest("a")) {
+        menu.classList.remove("ouvert");
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.textContent = "☰";
+      }
+    });
+    inner.append(brand, toggle, menu);
+    header.appendChild(inner);
+    document.body.insertBefore(header, document.body.firstChild);
+    var footer = node("footer", "pied");
+    var grid = node("div", "pied-in");
+    var identity = node("div", "");
+    identity.append(node("strong", "footer-brand", "DARKCODEX"), node("p", "", "Assistant IA de développement logiciel."));
+    var explore = node("div", "");
+    explore.append(node("h4", "", "Explorer"));
+    [["/fonctionnalites","Fonctionnalités"],["/fonctionnement","Fonctionnement"],["/apropos","À propos"]].forEach(function(x){var a=node("a","",x[1]);a.href=x[0];explore.append(a);});
+    var help = node("div", "");
+    help.append(node("h4", "", "Ressources"));
+    [["/installation","Installation"],["/utilisation","Guide d'utilisation"],["/faq","FAQ"],["/statut","État du service"]].forEach(function(x){var a=node("a","",x[1]);a.href=x[0];help.append(a);});
+    var accountCol = node("div", "");
+    accountCol.append(node("h4", "", "Compte"));
+    [["/abonnements","Tarifs"],["/connexion","Connexion"],["/compte","Mon compte"],["/legal","Conditions et confidentialité"]].forEach(function(x){var a=node("a","",x[1]);a.href=x[0];accountCol.append(a);});
+    var base = node("div", "bas", "© " + new Date().getFullYear() + " DARKCODEX");
+    grid.append(identity, explore, help, accountCol, base);
+    footer.appendChild(grid);
+    document.body.appendChild(footer);
   }
-
-  function boutonsCopier() {
+  function copier() {
     document.querySelectorAll("pre").forEach(function (pre) {
       if (pre.querySelector(".copier")) return;
-      var b = el("button", "copier secondaire", "Copier");
-      b.type = "button";
-      b.addEventListener("click", function () {
-        var texte = pre.innerText.replace(/Copier\s*$/, "").trim();
-        var fini = function () { b.textContent = "Copié ✓"; setTimeout(function () { b.textContent = "Copier"; }, 1800); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texte).then(fini, fini);
-        else fini();
+      var button = node("button", "copier secondaire", "Copier");
+      button.type = "button";
+      button.addEventListener("click", function () {
+        var code = pre.querySelector("code");
+        var value = code ? code.innerText : pre.innerText;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(value).then(function(){button.textContent="Copié ✓";}).catch(function(){button.textContent="Copie impossible";});
+        } else { button.textContent = "Copie non prise en charge"; }
+        window.setTimeout(function(){button.textContent="Copier";},1800);
       });
-      pre.appendChild(b);
+      pre.appendChild(button);
     });
   }
-
-  function demarrer() { construire(); boutonsCopier(); }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", demarrer);
-  else demarrer();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function(){construire();copier();});
+  } else { construire(); copier(); }
 })();

@@ -244,3 +244,44 @@ button.secondaire, .bouton.secondaire { background:transparent; color:#fff; bord
 .formation-print { cursor:pointer; }
 @media(max-width:680px) { .formation-founder { grid-template-columns:1fr; gap:18px; } .formation-founder-photo img { max-height:390px; object-position:center 20%; } .formation-download { margin:10px 0 0; } }
 @media print { .formation-founder { grid-template-columns:190px 1fr; } .formation-founder-photo img { max-height:250px; } }
+
+
+/* Page du fondateur — portrait compact, indépendant de la formation */
+.founder-page { max-width:1040px; }
+.founder-profile {
+  display:grid;
+  grid-template-columns:minmax(0,280px) minmax(0,1fr);
+  gap:clamp(24px,5vw,52px);
+  align-items:center;
+  max-width:900px;
+  margin:0 auto;
+  padding:clamp(20px,4vw,36px);
+  background:#101010;
+  border:1px solid #303030;
+  border-left:4px solid #ed1c24;
+  border-radius:16px;
+}
+.founder-portrait { display:flex; flex-direction:column; align-items:center; gap:14px; }
+.founder-portrait img {
+  display:block;
+  width:min(100%,260px);
+  max-height:340px;
+  height:auto;
+  object-fit:contain;
+  object-position:center;
+  border:1px solid #3b292a;
+  border-radius:12px;
+  background:#080808;
+}
+.founder-portrait .bouton { width:min(100%,260px); text-align:center; }
+.founder-biography h2 { margin:8px 0 4px; color:#fff; font-size:clamp(1.8rem,4vw,2.7rem); }
+.founder-biography p { color:#bdbdbd; line-height:1.85; }
+.founder-meta { color:#ed1c24 !important; font-weight:700; font-size:.9rem; }
+.founder-signature { margin-top:22px; color:#fff !important; font-weight:850; letter-spacing:.04em; }
+.founder-signature span { color:#ed1c24; font-weight:500; letter-spacing:0; }
+.founder-links { display:flex; justify-content:center; gap:12px; flex-wrap:wrap; margin:30px auto; }
+@media(max-width:700px) {
+  .founder-profile { grid-template-columns:1fr; max-width:560px; }
+  .founder-portrait img { width:min(100%,220px); max-height:290px; }
+  .founder-biography { text-align:left; }
+}

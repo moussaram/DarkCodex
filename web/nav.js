@@ -9,6 +9,7 @@
     ["/utilisation", "Guide", "▤"],
     ["/abonnements", "Tarifs", "◇"],
     ["/faq", "FAQ", "?"],
+    ["/formation", "Formation", "▣"],
     ["/apropos", "À propos", "◈"]
   ];
   var chemin = location.pathname.replace(/\/+$/, "") || "/";

@@ -660,6 +660,9 @@ PAGES = {
     "/faq": "faq.html",
     "/statut": "statut.html",
     "/legal": "legal.html",
+    "/fonctionnalites": "fonctionnalites.html",
+    "/fonctionnement": "fonctionnement.html",
+    "/apropos": "apropos.html",
 }
 
 

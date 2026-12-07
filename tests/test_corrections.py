@@ -764,5 +764,27 @@ class DotenvTests(unittest.TestCase):
         self.assertEqual([l for l in contenu.splitlines() if l.strip()], ["python-dotenv"])
 
 
+
+class SalutationsEtContexteTests(unittest.TestCase):
+    def test_salutations_isolees_ne_chargent_pas_le_contexte(self):
+        for texte in ("Salut", "Bonjour !", "BONSOIR...", "Hello", "Hi", "Ça va ?"):
+            with self.subTest(texte=texte):
+                self.assertTrue(cli.is_simple_greeting(texte))
+
+    def test_une_vraie_demande_n_est_pas_un_simple_salut(self):
+        for texte in (
+            "Bonjour, aide-moi à corriger mon code",
+            "Salut, reprenons le projet DarkCodex",
+            "Analyse ce fichier",
+            "Comment configurer Python ?",
+        ):
+            with self.subTest(texte=texte):
+                self.assertFalse(cli.is_simple_greeting(texte))
+
+    def test_demarrage_ne_revele_plus_automatiquement_le_contexte_projet(self):
+        source = (SRC / "cli.py").read_text(encoding="utf-8")
+        self.assertNotIn("print(memory.startup_message())", source)
+
+
 if __name__ == "__main__":
     unittest.main()

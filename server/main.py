@@ -666,6 +666,7 @@ PAGES = {
     "/fonctionnement": "fonctionnement.html",
     "/apropos": "apropos.html",
     "/formation": "formation.html",
+    "/formation/manuel": "formation.html",
     "/fondateur": "fondateur.html",
 }
 
@@ -685,6 +686,18 @@ def telecharger_photo_fondateur() -> FileResponse:
         PHOTO_FONDATEUR,
         media_type="image/png",
         filename="MOUSSA-RAM-fondateur-DarkCodex.png",
+    )
+
+
+@app.get("/telecharger-manuel-darkcodex", include_in_schema=False)
+def telecharger_manuel_darkcodex() -> FileResponse:
+    manuel = Path(__file__).resolve().parent.parent / "docs" / "MANUEL_COMPLET_FORMATION_DARKCODEX.md"
+    if not manuel.is_file():
+        raise HTTPException(status_code=404, detail="Manuel de formation introuvable.")
+    return FileResponse(
+        manuel,
+        media_type="text/markdown; charset=utf-8",
+        filename="MANUEL-COMPLET-FORMATION-DARKCODEX.md",
     )
 
 

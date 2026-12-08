@@ -1932,7 +1932,13 @@ def is_simple_greeting(text: str) -> bool:
 def is_presence_check(text: str) -> bool:
     """Reconnaît une question courte demandant si DarkCodex est présent ou à l'écoute."""
     normalized = re.sub(r"[\s\.,!?¡¿'’]+", " ", str(text or "").strip().lower()).strip()
-    vocative = r"(?:(?:eh )?(?:pote|mon pote|ami|mon ami|frère|chef|boss) )?"
+    # Uniformise les accents pour reconnaître « là », « présent », « réponds », etc.
+    normalized = normalized.translate(str.maketrans({
+        "à": "a", "â": "a", "ä": "a", "é": "e", "è": "e", "ê": "e",
+        "ë": "e", "î": "i", "ï": "i", "ô": "o", "ö": "o", "ù": "u",
+        "û": "u", "ü": "u", "ç": "c",
+    }))
+    vocative = r"(?:(?:eh )?(?:pote|mon pote|ami|mon ami|frere|chef|boss) )?"
     patterns = (
         r"(?:tu es la|t es la|tes la|tu es present|t es present|"
         r"tu m entends|tu es disponible|tu es connecte|tu reponds)",

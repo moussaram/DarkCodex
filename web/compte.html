@@ -15,6 +15,7 @@
 
     <section class="carte" aria-labelledby="t-compte">
       <h2 id="t-compte">Compte</h2>
+      <div id="profil-status" aria-live="polite"></div>
       <p>Nom complet : <strong id="nom">—</strong></p>
       <p>Adresse e-mail : <strong id="email">—</strong></p>
       <p>État de l'e-mail : <strong id="email-verifie">—</strong></p>
@@ -154,7 +155,7 @@
       $("email").textContent = session.user.email;
 
       await Promise.all([
-        charger("/profil", "compte", (data, zone) => {
+        charger("/profil", "profil-status", (data, zone) => {
           $("email").textContent = data.email || session.user.email || "—";
           $("nom").textContent = data.nom || session.user.user_metadata?.full_name || "—";
           $("email-verifie").textContent = data.email_verifie === true ? "Vérifiée" : data.email_verifie === false ? "En attente de confirmation" : "—";

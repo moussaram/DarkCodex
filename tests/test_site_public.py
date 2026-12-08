@@ -43,7 +43,7 @@ class SitePublicTests(unittest.TestCase):
         reponse = self.client.get("/")
         self.assertEqual(reponse.status_code, 200)
         self.assertIn("text/html", reponse.headers["content-type"])
-        self.assertIn("Un assistant IA de codage", reponse.text)
+        self.assertIn("Votre partenaire de développement.", reponse.text)
 
     def test_scripts_nav_et_styles_renvoient_200(self):
         self.assertEqual(self.client.get("/static/nav.js").status_code, 200)

@@ -201,7 +201,7 @@ class TerminalRenderingTests(unittest.TestCase):
             cli.type_writer("Salut tout le monde !", prefix="│ ", delay=0.12)
 
         self.assertEqual("".join(terminal.parts), "│ Salut tout le monde !\n")
-        self.assertEqual(pause.call_count, 4)
+        self.assertEqual(pause.call_count, 5)
         pause.assert_called_with(0.12)
 
     def test_typewriter_is_instant_when_output_is_not_a_terminal(self):

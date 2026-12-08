@@ -9,6 +9,18 @@ from darkcodex import agent_fichiers, langues, memory, security
 from darkcodex import cli
 
 
+class ConversationIntentTests(unittest.TestCase):
+    def test_recognizes_presence_check_with_informal_vocative(self):
+        self.assertTrue(cli.is_presence_check("Pote tu es là ?"))
+        self.assertTrue(cli.is_presence_check("Mon pote, t'es là ?"))
+        self.assertTrue(cli.is_presence_check("Tu m'entends ?"))
+
+    def test_presence_check_is_lightweight_but_real_question_is_not(self):
+        self.assertTrue(cli.is_lightweight_conversation("Pote tu es là ?"))
+        self.assertTrue(cli.is_lightweight_conversation("Bonjour"))
+        self.assertFalse(cli.is_lightweight_conversation("Tu es là ? Aide-moi à corriger mon code."))
+
+
 class StoreTests(unittest.TestCase):
     def test_memory_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:

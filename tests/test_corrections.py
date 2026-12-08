@@ -505,7 +505,7 @@ class TestsRunRobustesTests(unittest.TestCase):
 
 class ChatCommandesTests(unittest.TestCase):
     def test_type_writer_rapide(self):
-        self.assertEqual(cli.type_writer.__defaults__[1], 0.001)
+        self.assertIsNone(cli.type_writer.__defaults__[1])
 
     def test_config_chat_affiche_et_change(self):
         with tempfile.TemporaryDirectory() as tmp:

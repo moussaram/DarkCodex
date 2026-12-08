@@ -313,7 +313,8 @@ def profil(authorization: str | None = Header(None)) -> dict[str, Any]:
         "plan": str(lignes.get("plan") or session["plan"]),
         "tokens_solde": int(lignes.get("tokens_solde") or session["tokens_solde"] or 0),
         "tokens_utilises": int(lignes.get("tokens_utilises") or session["tokens_utilises"] or 0),
-        "date_inscription": lignes.get("date_inscription"),
+        "date_inscription": lignes.get("date_inscription") or session.get("date_inscription"),
+        "email_verifie": session.get("email_verifie"),
         "code_parrainage": lignes.get("code_parrainage") or None,
     }
 

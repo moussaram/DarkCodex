@@ -48,6 +48,17 @@ class GeminiErrorHandlingTests(unittest.TestCase):
             self.assertIn(f"CONTENU-{index}-{filename}", documents)
         self.assertLess(documents.index(CORE_DOCUMENTS[0]), documents.index(CORE_DOCUMENTS[-1]))
 
+    def test_instruction_systeme_repond_directement_aux_tests_de_presence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            for filename in CORE_DOCUMENTS:
+                (folder / filename).write_text(f"REGLE-{filename}", encoding="utf-8")
+            instruction = construire_instruction_systeme(folder)
+        texte = instruction["parts"][0]["text"]
+        self.assertIn("Pote tu es là ?", texte)
+        self.assertIn("Oui, je suis là ! Qu'est-ce qu'on fait ?", texte)
+        self.assertIn("does not answer whether you are present", texte)
+
     def test_instruction_systeme_inclut_constitution_et_garde_fous(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)

@@ -439,8 +439,11 @@ def verifier_token(token: str) -> dict[str, Any] | None:
             "email": str(appareil.get("email") or profil.get("email") or ""),
             "nom": str(appareil.get("nom") or profil.get("nom") or ""),
             "tokens_solde": int(profil.get("tokens_solde") or 0),
-            "tokens_utilises": int(profil.get("tokens_utilises") or 0),        "plan": str(profil.get("plan") or "gratuit"),
-    }
+            "tokens_utilises": int(profil.get("tokens_utilises") or 0),
+            "plan": str(profil.get("plan") or "gratuit"),
+            "date_inscription": profil.get("date_inscription"),
+            "email_verifie": None,
+        }
     try:
         response = requests.get(
             f"{supabase_url()}/auth/v1/user",
@@ -460,14 +463,28 @@ def verifier_token(token: str) -> dict[str, Any] | None:
     if not user_id:
         return None
     meta = user.get("user_metadata") or {}
+    email = str(user.get("email") or "").strip()
+    nom = str(meta.get("full_name") or meta.get("name") or "").strip()
     profil = lire_profil(user_id) or {}
+    if not profil:
+        profil = assurer_profil(user_id, email, nom, user.get("created_at"))
+    elif (not profil.get("nom") and nom) or (not profil.get("email") and email):
+        champs = {}
+        if nom and not profil.get("nom"):
+            champs["nom"] = nom
+        if email and not profil.get("email"):
+            champs["email"] = email
+        if champs:
+            profil = {**profil, **maj_profil(user_id, champs)}
     return {
         "user_id": user_id,
-        "email": str(user.get("email") or profil.get("email") or ""),
-        "nom": str(profil.get("nom") or meta.get("full_name") or meta.get("name") or ""),
+        "email": str(email or profil.get("email") or ""),
+        "nom": str(profil.get("nom") or nom),
         "tokens_solde": int(profil.get("tokens_solde") or 0),
         "tokens_utilises": int(profil.get("tokens_utilises") or 0),
         "plan": str(profil.get("plan") or "gratuit"),
+        "date_inscription": profil.get("date_inscription") or user.get("created_at"),
+        "email_verifie": bool(user.get("email_confirmed_at")),
     }
 
 
@@ -481,6 +498,27 @@ def lire_profil(user_id: str) -> dict[str, Any] | None:
         raise RuntimeError(f"Supabase profils (select): HTTP {response.status_code}")
     rows = response.json()
     return rows[0] if rows else None
+
+
+def assurer_profil(user_id: str, email: str, nom: str, date_creation: str | None = None) -> dict[str, Any]:
+    """Crée le profil manquant sans écraser les tokens ou le forfait d'un compte existant."""
+    champs: dict[str, Any] = {"id": user_id}
+    if email:
+        champs["email"] = email
+    if nom:
+        champs["nom"] = nom
+    if date_creation:
+        champs["date_inscription"] = date_creation
+    response = requests.post(
+        rest_url("profils", {"on_conflict": "id"}),
+        headers=service_headers({"Prefer": "resolution=merge-duplicates,return=representation"}),
+        json=champs,
+        timeout=20,
+    )
+    if not response.ok:
+        raise RuntimeError(f"Supabase profils (upsert): HTTP {response.status_code} {response.text[:300]}")
+    rows = response.json()
+    return rows[0] if isinstance(rows, list) and rows else (lire_profil(user_id) or {})
 
 
 def maj_profil(user_id: str, fields: dict[str, Any]) -> dict[str, Any]:

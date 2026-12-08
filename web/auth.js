@@ -43,33 +43,18 @@ export async function connexionMotDePasse(email, motDePasse) {
   if (error) throw error;
 }
 
-export async function inscription(email, motDePasse) {
+export async function inscription(email, nomComplet, motDePasse) {
   const supabase = await getSupabase();
   const { data, error } = await supabase.auth.signUp({
     email,
     password: motDePasse,
-    options: { emailRedirectTo: location.origin + "/connexion" },
+    options: {
+      data: { full_name: nomComplet, name: nomComplet },
+      emailRedirectTo: location.origin + "/connexion",
+    },
   });
   if (error) throw error;
   return { confirmationEmail: !data.session }; // true si Supabase exige de confirmer l'email
-}
-
-export async function connexionGoogle() {
-  const supabase = await getSupabase();
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo: location.origin + "/connexion" },
-  });
-  if (error) throw error;
-}
-
-export async function lienMagique(email) {
-  const supabase = await getSupabase();
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: location.origin + "/connexion" },
-  });
-  if (error) throw error;
 }
 
 export async function motDePasseOublie(email) {

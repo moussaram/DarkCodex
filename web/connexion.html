@@ -16,17 +16,17 @@
         <button type="button" id="onglet-inscription" class="secondaire">Créer un compte</button>
       </div>
       <form id="form-mdp" novalidate>
-        <label for="email">Email</label>
+        <div id="ligne-nom" class="cache">
+          <label for="nom-complet">Nom et prénom(s)</label>
+          <input id="nom-complet" type="text" autocomplete="name" minlength="3" maxlength="120">
+        </div>
+        <label for="email">Adresse e-mail</label>
         <input id="email" type="email" autocomplete="email" required>
         <label for="mdp">Mot de passe (8 caractères minimum)</label>
         <input id="mdp" type="password" autocomplete="current-password" minlength="8" required>
         <p><button type="submit" id="btn-valider">Se connecter</button></p>
       </form>
-      <p><button type="button" class="secondaire" id="btn-google">Continuer avec Google</button></p>
-      <p>
-        <button type="button" class="secondaire" id="btn-lien">Recevoir un lien par email</button>
-        <button type="button" class="secondaire" id="btn-oublie">Mot de passe oublié</button>
-      </p>
+      <p><button type="button" class="secondaire" id="btn-oublie">Mot de passe oublié</button></p>
       <div class="msg" id="msg"></div>
     </div>
     <div class="carte cache" id="bloc-reset">
@@ -40,7 +40,7 @@
     </div>
   </main>
   <script type="module">
-    import { getSupabase, getSession, memoriserRetour, lireRetour, oublierRetour, connexionMotDePasse, inscription, connexionGoogle, lienMagique, motDePasseOublie } from "/static/auth.js";
+    import { getSupabase, getSession, memoriserRetour, lireRetour, oublierRetour, connexionMotDePasse, inscription, motDePasseOublie } from "/static/auth.js";
 
     const $ = (id) => document.getElementById(id);
 
@@ -61,6 +61,8 @@
       mode = nouveau;
       $("btn-valider").textContent = nouveau === "connexion" ? "Se connecter" : "Créer mon compte";
       $("mdp").autocomplete = nouveau === "connexion" ? "current-password" : "new-password";
+      $("ligne-nom").classList.toggle("cache", nouveau !== "inscription");
+      $("nom-complet").required = nouveau === "inscription";
       $("onglet-connexion").className = nouveau === "connexion" ? "" : "secondaire";
       $("onglet-inscription").className = nouveau === "inscription" ? "" : "secondaire";
     }
@@ -96,28 +98,22 @@
     $("form-mdp").addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = emailSaisi(); const mdp = $("mdp").value;
+      const nomComplet = $("nom-complet").value.trim().replace(/\s+/g, " ");
       if (!email) return;
+      if (mode === "inscription" && nomComplet.split(" ").filter(Boolean).length < 2) {
+        return message("msg", "Saisissez votre nom et au moins un prénom.", "ko");
+      }
       if (mdp.length < 8) return message("msg", "Mot de passe : 8 caractères minimum.", "ko");
       $("btn-valider").disabled = true;
       try {
         if (mode === "connexion") { await connexionMotDePasse(email, mdp); terminer(); }
         else {
-          const resultat = await inscription(email, mdp);
+          const resultat = await inscription(email, nomComplet, mdp);
           if (resultat.confirmationEmail) message("msg", "Compte créé. Ouvrez le lien reçu par email pour confirmer, puis revenez vous connecter.", "ok");
           else terminer();
         }
       } catch (erreur) { message("msg", erreurLisible(erreur), "ko"); }
       finally { $("btn-valider").disabled = false; }
-    });
-
-    $("btn-google").addEventListener("click", async () => {
-      try { await connexionGoogle(); } catch (erreur) { message("msg", erreurLisible(erreur), "ko"); }
-    });
-
-    $("btn-lien").addEventListener("click", async () => {
-      const email = emailSaisi(); if (!email) return;
-      try { await lienMagique(email); message("msg", "Lien envoyé : ouvrez votre email et cliquez dessus.", "ok"); }
-      catch (erreur) { message("msg", erreurLisible(erreur), "ko"); }
     });
 
     $("btn-oublie").addEventListener("click", async () => {

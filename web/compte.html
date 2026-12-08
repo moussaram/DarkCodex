@@ -15,9 +15,12 @@
 
     <section class="carte" aria-labelledby="t-compte">
       <h2 id="t-compte">Compte</h2>
-      <p>Email : <strong id="email">—</strong></p>
-      <p>Nom : <strong id="nom">—</strong></p>
+      <div id="profil-status" aria-live="polite"></div>
+      <p>Nom complet : <strong id="nom">—</strong></p>
+      <p>Adresse e-mail : <strong id="email">—</strong></p>
+      <p>État de l'e-mail : <strong id="email-verifie">—</strong></p>
       <p>Membre depuis : <strong id="inscrit">—</strong></p>
+      <p>Identifiant du compte : <strong id="identifiant">—</strong></p>
       <p class="cache" id="ligne-code">Code de parrainage : <strong id="code"></strong></p>
     </section>
 
@@ -152,10 +155,12 @@
       $("email").textContent = session.user.email;
 
       await Promise.all([
-        charger("/profil", "compte", (data, zone) => {
-          $("email").textContent = data.email || session.user.email;
-          $("nom").textContent = data.nom || "—";
-          $("inscrit").textContent = date(data.date_inscription);
+        charger("/profil", "profil-status", (data, zone) => {
+          $("email").textContent = data.email || session.user.email || "—";
+          $("nom").textContent = data.nom || session.user.user_metadata?.full_name || "—";
+          $("email-verifie").textContent = data.email_verifie === true ? "Vérifiée" : data.email_verifie === false ? "En attente de confirmation" : "—";
+          $("inscrit").textContent = date(data.date_inscription || session.user.created_at);
+          $("identifiant").textContent = data.user_id || session.user.id || "—";
           $("solde").textContent = nombre(data.tokens_solde);
           $("utilises").textContent = nombre(data.tokens_utilises);
           $("plan").textContent = data.plan || "gratuit";

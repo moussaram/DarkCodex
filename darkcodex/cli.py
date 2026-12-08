@@ -861,32 +861,66 @@ def api_call(
         except json.JSONDecodeError:
             return {"detail": f"Réponse non JSON du serveur DarkCodex (HTTP {status}); contenu masqué."}
 
-    try:
-        # Android/Termux peut définir HTTP(S)_PROXY automatiquement. Certains proxys
-        # répondent 403 HTML avant que la requête n'atteigne Render. Par défaut,
-        # l'API publique est contactée directement ; le proxy système reste opt-in.
-        use_system_proxy = str(os.environ.get("DARKCODEX_USE_SYSTEM_PROXY", "")).strip().lower() in {
-            "1", "true", "yes", "on", "oui"
-        }
-        if use_system_proxy:
-            response_context = urllib.request.urlopen(request, timeout=timeout)
-        else:
-            direct_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            response_context = direct_opener.open(request, timeout=timeout)
-        with response_context as response:
-            body = response.read().decode("utf-8", errors="replace")
-            content_type = str(response.headers.get("Content-Type", ""))
-            return response.status, parse_api_body(body, response.status, content_type)
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
-        content_type = str(exc.headers.get("Content-Type", "")) if exc.headers else ""
-        return exc.code, parse_api_body(raw, exc.code, content_type)
-    except urllib.error.URLError as exc:
-        return 0, {"detail": f"Serveur injoignable ({exc.reason}). Vérifie ta connexion internet."}
-    except TimeoutError:
-        return 0, {"detail": f"Le serveur {API_BASE} ne répond pas (délai dépassé)."}
-    except json.JSONDecodeError:
-        return 0, {"detail": "Réponse illisible du serveur DarkCodex."}
+    # Les requêtes GET sont idempotentes : on peut retenter brièvement une
+    # coupure transitoire. Ne jamais rejouer automatiquement un POST /chat :
+    # le serveur pourrait avoir traité et facturé le message avant la coupure.
+    max_attempts = 3 if method.upper() in {"GET", "HEAD"} else 1
+    last_network_error: Exception | None = None
+    for attempt in range(max_attempts):
+        try:
+            # Android/Termux peut définir HTTP(S)_PROXY automatiquement. Certains
+            # proxys répondent 403 HTML avant que la requête n'atteigne Render.
+            # Par défaut, l'API publique est contactée directement ; proxy opt-in.
+            use_system_proxy = str(os.environ.get("DARKCODEX_USE_SYSTEM_PROXY", "")).strip().lower() in {
+                "1", "true", "yes", "on", "oui"
+            }
+            if use_system_proxy:
+                response_context = urllib.request.urlopen(request, timeout=timeout)
+            else:
+                direct_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                response_context = direct_opener.open(request, timeout=timeout)
+            with response_context as response:
+                body = response.read().decode("utf-8", errors="replace")
+                content_type = str(response.headers.get("Content-Type", ""))
+                return response.status, parse_api_body(body, response.status, content_type)
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace")
+            content_type = str(exc.headers.get("Content-Type", "")) if exc.headers else ""
+            return exc.code, parse_api_body(raw, exc.code, content_type)
+        except urllib.error.URLError as exc:
+            reason = exc.reason
+            last_network_error = reason if isinstance(reason, Exception) else OSError(str(reason))
+            transient = isinstance(
+                reason, (ConnectionResetError, ConnectionAbortedError, TimeoutError, BrokenPipeError)
+            ) or "temporarily unavailable" in str(reason).lower()
+            if transient and attempt + 1 < max_attempts:
+                time.sleep(0.35 * (attempt + 1))
+                continue
+            if isinstance(reason, ConnectionResetError):
+                message = (
+                    "Connexion réinitialisée par le serveur (Connection reset by peer). "
+                    "La requête n'a pas reçu de réponse HTTP. Réessaie ; pour un message "
+                    "envoyé à /chat, vérifie d'abord l'historique ou le solde avant de le renvoyer."
+                )
+            else:
+                message = f"Serveur injoignable ({reason}). Vérifie la connexion et l'accès à {API_BASE}."
+            return 0, {"detail": message}
+        except (TimeoutError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError) as exc:
+            last_network_error = exc
+            if attempt + 1 < max_attempts:
+                time.sleep(0.35 * (attempt + 1))
+                continue
+            if isinstance(exc, ConnectionResetError):
+                message = (
+                    "Connexion réinitialisée par le serveur. Aucun statut HTTP reçu ; "
+                    "vérifie l'historique avant de renvoyer un message."
+                )
+            else:
+                message = f"Le serveur {API_BASE} ne répond pas ({exc})."
+            return 0, {"detail": message}
+        except json.JSONDecodeError:
+            return 0, {"detail": "Réponse illisible du serveur DarkCodex."}
+    return 0, {"detail": f"Connexion à {API_BASE} interrompue ({last_network_error})."}
 
 
 def api_error_text(data: dict) -> str:

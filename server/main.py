@@ -860,6 +860,12 @@ def version() -> dict[str, str]:
     }
 
 
+@app.get("/health", tags=["health"])
+def health() -> dict[str, Any]:
+    """Sonde minimale : confirme que la requête atteint réellement FastAPI."""
+    return {"ok": True, "service": "darkcodex-api"}
+
+
 @app.get("/", include_in_schema=False)
 def racine() -> HTMLResponse:
     """Page d'accueil du site officiel."""

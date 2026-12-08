@@ -1918,7 +1918,7 @@ def handle_nouvelles_commandes(line: str, cwd: Path, session: dict | None) -> bo
 
 
 def is_simple_greeting(text: str) -> bool:
-    """Reconnaît un salut isolé pour éviter de charger des souvenirs hors sujet."""
+    """Reconnaît les salutations courtes, sans confondre une vraie question avec un salut."""
     normalized = re.sub(r"[\s\.,!?¡¿…]+", " ", str(text or "").strip().lower()).strip()
     greetings = {
         "salut", "bonjour", "bonsoir", "coucou", "hello", "hi", "hey",
@@ -1927,6 +1927,24 @@ def is_simple_greeting(text: str) -> bool:
         "tu vas bien", "comment allez vous", "comment allez-vous",
     }
     return normalized in greetings
+
+
+def is_presence_check(text: str) -> bool:
+    """Reconnaît une question courte demandant si DarkCodex est présent ou à l'écoute."""
+    normalized = re.sub(r"[\s\.,!?¡¿'’]+", " ", str(text or "").strip().lower()).strip()
+    vocative = r"(?:(?:eh )?(?:pote|mon pote|ami|mon ami|frère|chef|boss) )?"
+    patterns = (
+        r"(?:tu es la|t es la|tes la|tu es present|t es present|"
+        r"tu m entends|tu es disponible|tu es connecte|tu reponds)",
+        r"(?:est ce que )?(?:tu es la|t es la|tu m entends)",
+        r"(?:y a quelqu un|il y a quelqu un)",
+    )
+    return any(re.fullmatch(vocative + pattern, normalized) for pattern in patterns)
+
+
+def is_lightweight_conversation(text: str) -> bool:
+    """Évite d'injecter mémoire et contexte projet dans un salut ou un test de présence."""
+    return is_simple_greeting(text) or is_presence_check(text)
 
 
 def cmd_chat(args: argparse.Namespace) -> int:
@@ -2167,9 +2185,9 @@ def cmd_chat(args: argparse.Namespace) -> int:
         if not ok_cout:
             print(f"\n{C_RED}{message_cout}{C_END}\n")
             continue
-        # Un salut isolé doit rester une interaction légère : aucun historique,
+        # Un salut ou test de présence doit rester léger : aucun historique,
         # souvenir, fichier de projet ni contexte personnel n'est injecté.
-        simple_greeting = is_simple_greeting(line)
+        simple_greeting = is_lightweight_conversation(line)
         if not simple_greeting:
             # Synchronisation cloud uniquement pour une vraie demande.
             sync_ok, sync_info = sync_cloud_memory(session, cwd, store, session_id)

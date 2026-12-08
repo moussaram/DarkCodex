@@ -5,7 +5,7 @@ import json
 import unittest
 from email.message import Message
 from unittest import mock
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from darkcodex import cli
 from server import gemini
@@ -50,6 +50,44 @@ class ApiClientTests(unittest.TestCase):
         self.assertIn("DarkCodex/", request.get_header("User-agent"))
         self.assertEqual(request.get_header("Authorization"), "Bearer dkx_test")
         self.assertEqual(json.loads(request.data.decode("utf-8")), {"message": "salut"})
+
+
+    def test_get_retries_after_transient_connection_reset(self):
+        response = FakeResponse(b'{"ok":true}')
+        class FlakyOpener:
+            calls = 0
+            def open(self, request, timeout=0):
+                self.calls += 1
+                if self.calls == 1:
+                    raise URLError(ConnectionResetError(104, "Connection reset by peer"))
+                return response
+
+        opener = FlakyOpener()
+        with mock.patch.object(cli, "API_BASE", "https://api.example.test"), mock.patch(
+            "urllib.request.build_opener", return_value=opener
+        ), mock.patch.object(cli.time, "sleep"):
+            status, data = cli.api_call("/health", method="GET")
+
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(opener.calls, 2)
+
+    def test_post_is_not_retried_after_connection_reset_to_avoid_double_charge(self):
+        class ResettingOpener:
+            calls = 0
+            def open(self, request, timeout=0):
+                self.calls += 1
+                raise URLError(ConnectionResetError(104, "Connection reset by peer"))
+
+        opener = ResettingOpener()
+        with mock.patch.object(cli, "API_BASE", "https://api.example.test"), mock.patch(
+            "urllib.request.build_opener", return_value=opener
+        ), mock.patch.object(cli.time, "sleep"):
+            status, data = cli.api_call("/chat", method="POST", payload={"message": "salut"})
+
+        self.assertEqual(status, 0)
+        self.assertIn("historique ou le solde", data["detail"])
+        self.assertEqual(opener.calls, 1)
 
 
 class GeminiTokenTests(unittest.TestCase):

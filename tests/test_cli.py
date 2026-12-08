@@ -200,8 +200,8 @@ class TerminalRenderingTests(unittest.TestCase):
         with mock.patch.object(cli.sys, "stdout", terminal), mock.patch.object(cli, "terminal_columns", return_value=80), mock.patch.object(cli.time, "sleep") as pause:
             cli.type_writer("Salut tout le monde !", prefix="│ ", delay=0.12)
 
-        self.assertEqual("".join(terminal.parts), "│ Salut tout le monde !\\n")
-        self.assertEqual(pause.call_count, 4)
+        self.assertEqual("".join(terminal.parts), "│ Salut tout le monde !\n")
+        self.assertEqual(pause.call_count, 5)
         pause.assert_called_with(0.12)
 
     def test_typewriter_is_instant_when_output_is_not_a_terminal(self):
@@ -210,7 +210,7 @@ class TerminalRenderingTests(unittest.TestCase):
         with mock.patch.object(cli.sys, "stdout", output), mock.patch.object(cli, "terminal_columns", return_value=80), mock.patch.object(cli.time, "sleep") as pause:
             cli.type_writer("Réponse", delay=0.01)
 
-        self.assertEqual(output.getvalue(), "Réponse\\n")
+        self.assertEqual(output.getvalue(), "Réponse\n")
         pause.assert_not_called()
 
     def test_wordmark_uses_large_two_line_logo_on_mobile_width(self):

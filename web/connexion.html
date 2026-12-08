@@ -98,7 +98,7 @@
     $("form-mdp").addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = emailSaisi(); const mdp = $("mdp").value;
-      const nomComplet = $("nom-complet").value.trim().replace(/\\s+/g, " ");
+      const nomComplet = $("nom-complet").value.trim().replace(/\s+/g, " ");
       if (!email) return;
       if (mode === "inscription" && nomComplet.split(" ").filter(Boolean).length < 2) {
         return message("msg", "Saisissez votre nom et au moins un prénom.", "ko");

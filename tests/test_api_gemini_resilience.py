@@ -5,7 +5,7 @@ import json
 import unittest
 from email.message import Message
 from unittest import mock
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from darkcodex import cli
 from server import gemini

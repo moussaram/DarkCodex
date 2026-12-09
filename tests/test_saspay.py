@@ -202,6 +202,20 @@ class SasPayRequestTests(unittest.TestCase):
                 result = saspay.lister_pays()
         self.assertEqual(result, [{"iso_code": "BJ"}])
 
+    def test_checkout_session_id_rejects_path_injection(self):
+        for invalid in ("../transactions", "abc/def", "abc?x=1", "", "x" * 129):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(saspay.SasPayError):
+                    saspay.statut_session(invalid)
+
+    def test_checkout_session_id_accepts_safe_identifier(self):
+        session = FakeSession([FakeResponse(body={"success": True, "data": {"status": "PAID"}})])
+        with mock.patch.dict(os.environ, {"SASPAY_API_KEY": "sk_test_demo"}, clear=True):
+            with mock.patch("server.saspay.requests.Session", return_value=session):
+                result = saspay.statut_session("session_123-ABC")
+        self.assertEqual(result["status"], "PAID")
+        self.assertTrue(session.calls[0][0][1].endswith("/checkout-sessions/session_123-ABC/status/"))
+
     def test_amount_is_decimal_string_and_positive(self):
         self.assertEqual(saspay._montant_decimal(1250), "1250.00")
         with self.assertRaises(saspay.SasPayError):

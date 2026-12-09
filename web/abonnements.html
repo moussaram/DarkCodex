@@ -19,6 +19,21 @@
     <div class="msg" id="msg"></div>
     <div class="grille" id="plans"><p class="doux">Chargement des tarifs…</p></div>
     <p style="text-align:center"><button class="secondaire cache" id="reessayer" type="button">Réessayer</button></p>
+    <dialog id="recap-modal" aria-labelledby="recap-titre" style="max-width:520px;width:calc(100% - 32px);border:1px solid #2b3a40;border-radius:18px;background:#101a20;color:#eef4f5;padding:24px">
+      <h2 id="recap-titre">Récapitulatif de votre commande</h2>
+      <p>Pack : <strong id="recap-plan"></strong></p>
+      <p>Montant à payer : <strong id="recap-prix"></strong></p>
+      <p>Tokens crédités après confirmation : <strong id="recap-tokens"></strong></p>
+      <hr>
+      <p class="doux">Vous allez être redirigé vers le checkout sécurisé de SasPay. Sur cette page, choisissez le moyen proposé qui vous convient : Mobile Money (MoMo) ou carte bancaire, selon les options disponibles pour votre pays.</p>
+      <p class="doux petit">DarkCodex ne collecte ni ne stocke vos données de carte ou votre code Mobile Money. Ne validez qu'une seule fois le paiement.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button type="button" class="secondaire" onclick="document.getElementById('recap-modal').close()">Annuler</button>
+        <button type="button" id="confirmer-achat">Continuer vers le paiement sécurisé</button>
+      </div>
+    </dialog>
+    <p style="text-align:center"><button class="secondaire cache" id="reverifier" type="button">Vérifier à nouveau mon paiement</button></p>
+
 
     <h2>Comment ça marche</h2>
     <ol class="etapes">
@@ -49,93 +64,176 @@
     const $ = (id) => document.getElementById(id);
     const nombre = (n) => Number(n).toLocaleString("fr-FR");
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-    const ATTENTE = ["pending", "processing", "created", "initiated", "open", "inconnu"];
+    const ATTENTE = new Set(["pending", "processing", "created", "initiated", "open", "inconnu"]);
+    const HOST_PAIEMENT = "pay.saspay.me";
 
-    function message(texte, type) { const m = $("msg"); m.textContent = texte; m.className = "msg " + type; }
-    function element(balise, texte, classe) { const e = document.createElement(balise); if (texte !== undefined) e.textContent = texte; if (classe) e.className = classe; return e; }
+    function message(texte, type = "info") {
+      const m = $("msg");
+      m.textContent = texte;
+      m.className = "msg " + type;
+      m.setAttribute("role", "status");
+      m.setAttribute("aria-live", "polite");
+    }
+    function element(tag, texte, classe) {
+      const e = document.createElement(tag);
+      if (texte !== undefined) e.textContent = texte;
+      if (classe) e.className = classe;
+      return e;
+    }
 
     let session = null;
-    try { session = await getSession(); } catch (e) { session = null; }
+    let paiementEnCours = false;
+    let planSelectionne = null;
+
+    try { session = await getSession(); } catch { session = null; }
 
     async function chargerSolde() {
       if (!session) return null;
-      const solde = await apiFetch("/solde").then((r) => r.json()).catch(() => null);
-      if (solde && solde.tokens_solde !== undefined) {
-        $("solde").textContent = "Votre solde : " + nombre(solde.tokens_solde) + " tokens (plan " + solde.plan + ")";
+      const r = await apiFetch("/solde");
+      if (!r.ok) throw new Error("solde_indisponible");
+      const data = await r.json();
+      if (data.tokens_solde !== undefined) {
+        $("solde").textContent = "Votre solde : " + nombre(data.tokens_solde) + " tokens (plan " + data.plan + ")";
       }
-      return solde;
+      return data;
     }
 
     async function verifierPaiement() {
-      message("Vérification du paiement en cours…", "ok");
-      for (let essai = 0; essai < 14; essai++) {
-        const id = localStorage.getItem("dk_paiement");
-        const reponse = await apiFetch("/confirmer-paiement", { method: "POST", body: JSON.stringify(id ? { session_id: id } : {}) });
-        const data = await reponse.json().catch(() => ({}));
-        const detail = data.detail && typeof data.detail === "object" ? data.detail : {};
-        if (reponse.ok && (data.status === "confirme" || data.status === "deja_credite")) {
-          localStorage.removeItem("dk_paiement");
-          history.replaceState(null, "", location.pathname);
-          await chargerSolde();
-          const soldeTexte = data.tokens_solde !== undefined ? " Nouveau solde : " + nombre(data.tokens_solde) + " tokens." : "";
-          message((data.status === "confirme" ? "✅ Paiement confirmé." : "Ce paiement a déjà été crédité.") + soldeTexte + " Retournez dans DarkCodex et tapez /solde.", "ok");
-          return;
-        }
-        if (reponse.status === 402 && ATTENTE.includes(String(detail.etat))) { await pause(3000); continue; }
-        message(reponse.status === 402 ? "Le paiement n'a pas abouti (état : " + detail.etat + ")." : "Vérification impossible pour le moment.", "ko");
+      if (!session) return;
+      const id = localStorage.getItem("dk_paiement");
+      if (!id) {
+        $("reverifier").classList.add("cache");
+        message("Aucun paiement en attente sur cet appareil. Si vous avez été débité, reconnectez-vous au même compte puis contactez le support avec votre référence SasPay.", "ko");
         return;
       }
-      message("Paiement en cours de vérification : vos tokens arriveront automatiquement dans quelques minutes.", "ok");
+      $("reverifier").classList.add("cache");
+      message("Nous vérifions votre transaction directement auprès de SasPay. Ne relancez pas un achat pendant cette vérification…", "ok");
+      for (let essai = 0; essai < 20; essai++) {
+        try {
+          const r = await apiFetch("/confirmer-paiement", {
+            method: "POST",
+            body: JSON.stringify({ session_id: id })
+          });
+          const data = await r.json().catch(() => ({}));
+          const detail = data.detail && typeof data.detail === "object" ? data.detail : {};
+          if (r.ok && ["confirme", "deja_credite"].includes(data.status)) {
+            localStorage.removeItem("dk_paiement");
+            history.replaceState(null, "", location.pathname);
+            await chargerSolde().catch(() => null);
+            const ajout = Number(data.tokens_ajoutes || 0);
+            message(data.status === "confirme"
+              ? "Paiement confirmé ! " + nombre(ajout) + " tokens ont été ajoutés à votre compte. Vous pouvez retourner dans DarkCodex et taper /solde."
+              : "Ce paiement avait déjà été crédité. Aucun double crédit n'a été effectué. Votre solde est à jour.", "ok");
+            return;
+          }
+          if (r.status === 402 && ATTENTE.has(String(detail.etat || "inconnu").toLowerCase())) {
+            await pause(3000);
+            continue;
+          }
+          if (r.status === 402) {
+            $("reverifier").classList.remove("cache");
+            message("SasPay indique que le paiement n'est pas validé (état : " + String(detail.etat || "inconnu") + "). Aucun token n'a été crédité. Vous pouvez réessayer la vérification après avoir contrôlé votre application Mobile Money ou votre banque.", "ko");
+            return;
+          }
+          if (r.status === 404) {
+            $("reverifier").classList.remove("cache");
+            message("Cette commande est introuvable pour ce compte. Vérifiez que vous êtes connecté avec le compte utilisé lors de l'achat. Aucun crédit n'a été effectué.", "ko");
+            return;
+          }
+          if (r.status >= 500 || r.status === 429) {
+            await pause(3000);
+            continue;
+          }
+          $("reverifier").classList.remove("cache");
+          message("La vérification n'a pas pu aboutir. Votre commande est conservée : réessayez sans effectuer un second paiement.", "ko");
+          return;
+        } catch {
+          await pause(3000);
+        }
+      }
+      $("reverifier").classList.remove("cache");
+      message("La confirmation SasPay prend plus de temps que prévu. Votre commande reste en attente et sera revérifiée automatiquement. Ne payez pas une deuxième fois. Revenez ici dans quelques instants.", "ok");
     }
 
-    async function payer(plan, bouton) {
-      if (!session) { memoriserRetour("/abonnements"); location.href = "/connexion"; return; }
+    function ouvrirRecap(plan) {
+      planSelectionne = plan;
+      $("recap-plan").textContent = plan.nom.charAt(0).toUpperCase() + plan.nom.slice(1);
+      $("recap-prix").textContent = nombre(plan.prix_fcfa) + " FCFA";
+      $("recap-tokens").textContent = nombre(plan.tokens) + " tokens";
+      $("recap-modal").showModal();
+    }
+
+    async function payer() {
+      if (!planSelectionne || paiementEnCours) return;
+      if (!session) {
+        memoriserRetour("/abonnements");
+        location.href = "/connexion";
+        return;
+      }
+      paiementEnCours = true;
+      const bouton = $("confirmer-achat");
       bouton.disabled = true;
+      bouton.textContent = "Préparation du paiement…";
+      message("Création sécurisée de votre commande…", "ok");
       try {
-        const reponse = await apiFetch("/paiement/creer", { method: "POST", body: JSON.stringify({ plan }) });
-        const data = await reponse.json().catch(() => ({}));
-        if (!reponse.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Impossible de lancer le paiement.");
+        const r = await apiFetch("/paiement/creer", {
+          method: "POST",
+          body: JSON.stringify({ plan: planSelectionne.nom })
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Impossible de créer la commande. Aucun paiement n'a été lancé.");
         const lien = new URL(data.checkout_url);
-        if (lien.protocol !== "https:") throw new Error("Lien de paiement invalide.");
-        localStorage.setItem("dk_paiement", data.session_id);
-        location.href = lien.href;
-      } catch (erreur) { message(String(erreur.message || erreur), "ko"); bouton.disabled = false; }
+        if (lien.protocol !== "https:" || lien.hostname !== HOST_PAIEMENT || !data.session_id) {
+          throw new Error("La destination de paiement renvoyée par SasPay n'est pas valide. Aucun transfert effectué.");
+        }
+        // On conserve la commande avant de quitter le domaine pour pouvoir vérifier le retour.
+        localStorage.setItem("dk_paiement", String(data.session_id));
+        $("recap-modal").close();
+        message("Commande créée. Redirection vers la page sécurisée SasPay…", "ok");
+        location.assign(lien.href);
+      } catch (e) {
+        message(e.message || "Erreur pendant la préparation du paiement.", "ko");
+        paiementEnCours = false;
+        bouton.disabled = false;
+        bouton.textContent = "Continuer vers le paiement sécurisé";
+      }
     }
 
     async function chargerPlans() {
       const zone = $("plans");
       $("reessayer").classList.add("cache");
+      zone.textContent = "";
+      zone.append(element("p", "Chargement des tarifs…", "doux"));
       try {
-        const reponse = await fetch("/plans");
-        if (!reponse.ok) throw new Error("plans");
-        const plans = await reponse.json();
+        const r = await fetch("/plans", { headers: { "Accept": "application/json" } });
+        if (!r.ok) throw new Error("plans");
+        const plans = await r.json();
         if (!Array.isArray(plans) || !plans.length) throw new Error("vide");
         zone.textContent = "";
+        const payants = plans.filter(p => Number(p.prix_fcfa) > 0 && Number(p.tokens) > 0);
+        const ratio = p => Number(p.prix_fcfa) / Number(p.tokens);
+        const meilleur = payants.length > 1 ? payants.reduce((a,b) => ratio(a) < ratio(b) ? a : b) : null;
 
-        const payants = plans.filter((p) => p.prix_fcfa > 0);
-        const prixMille = (p) => (p.prix_fcfa / p.tokens) * 1000;
-        const meilleur = payants.length > 1 ? payants.reduce((a, b) => (prixMille(b) < prixMille(a) ? b : a)) : null;
-
-        for (const plan of plans) {
-          const payant = plan.prix_fcfa > 0;
-          const carte = element("div", undefined, "carte plan" + (meilleur && plan.nom === meilleur.nom ? " populaire" : ""));
-          if (meilleur && plan.nom === meilleur.nom) carte.append(element("span", "Le plus avantageux", "badge"));
-          carte.append(element("h2", plan.nom.charAt(0).toUpperCase() + plan.nom.slice(1)));
-          carte.append(element("p", payant ? nombre(plan.prix_fcfa) + " FCFA" : "Gratuit", "prix"));
-          carte.append(element("p", nombre(plan.tokens) + " tokens", ""));
-          if (payant) carte.append(element("p", "≈ " + nombre(Math.round(prixMille(plan) * 10) / 10) + " FCFA pour 1 000 tokens", "doux petit"));
-          if (plan.description) carte.append(element("p", plan.description, "doux"));
+        for (const p of plans) {
+          const payant = Number(p.prix_fcfa) > 0 && Number(p.tokens) > 0;
+          const carte = element("article", undefined, "carte plan" + (meilleur && p.nom === meilleur.nom ? " populaire" : ""));
+          if (meilleur && p.nom === meilleur.nom) carte.append(element("span", "Le plus avantageux", "badge"));
+          carte.append(element("h2", p.nom.charAt(0).toUpperCase() + p.nom.slice(1)));
+          carte.append(element("p", payant ? nombre(p.prix_fcfa) + " FCFA" : "Gratuit", "prix"));
+          carte.append(element("p", nombre(p.tokens) + " tokens"));
+          if (payant) carte.append(element("p", "≈ " + nombre(Math.round(ratio(p) * 10000) / 10) + " FCFA pour 1 000 tokens", "doux petit"));
+          if (p.description) carte.append(element("p", p.description, "doux"));
           const liste = document.createElement("ul");
-          if (payant) {
-            ["Paiement unique, sans abonnement", "Tokens sans date d'expiration", "Modes autoedit et fullauto"].forEach((t) => liste.append(element("li", t)));
-          } else {
-            ["Offerts à l'inscription", "Mode suggest"].forEach((t) => liste.append(element("li", t)));
-          }
+          (payant
+            ? ["Paiement unique, sans abonnement", "Tokens sans date d'expiration", "Modes autoedit et fullauto"]
+            : ["Offerts à l'inscription", "Mode suggest"]
+          ).forEach(t => liste.append(element("li", t)));
           carte.append(liste);
           if (payant) {
-            const bouton = element("button", session ? "Acheter ce pack" : "Se connecter pour acheter");
-            bouton.addEventListener("click", () => payer(plan.nom, bouton));
-            carte.append(bouton);
+            const b = element("button", session ? "Acheter ce pack" : "Se connecter pour acheter");
+            b.type = "button";
+            b.addEventListener("click", () => session ? ouvrirRecap(p) : (memoriserRetour("/abonnements"), location.href = "/connexion"));
+            carte.append(b);
           } else {
             const a = element("a", session ? "Compte actif" : "Créer mon compte", "bouton secondaire");
             a.href = session ? "/compte" : "/connexion";
@@ -143,17 +241,19 @@
           }
           zone.append(carte);
         }
-      } catch (erreur) {
+      } catch {
         zone.textContent = "";
         zone.append(element("p", "Les tarifs sont momentanément indisponibles. Réessayez dans un instant.", "doux"));
         $("reessayer").classList.remove("cache");
       }
     }
 
+    $("confirmer-achat").addEventListener("click", payer);
     $("reessayer").addEventListener("click", chargerPlans);
+    $("reverifier").addEventListener("click", verifierPaiement);
     await chargerPlans();
     if (session) {
-      await chargerSolde();
+      await chargerSolde().catch(() => null);
       if (new URLSearchParams(location.search).has("retour") || localStorage.getItem("dk_paiement")) await verifierPaiement();
     }
   </script>
